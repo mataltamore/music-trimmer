@@ -1,21 +1,23 @@
 # Music Trimmer
 
-A small Windows desktop app (Tauri 2, plain HTML/CSS/JS, Rust) to trim songs and add fades.
-Open a folder, right-click a song, and a panel opens on the right where you can listen,
-choose the part to keep, add a fade, and save an **edited copy**.
+A small Windows desktop app (Tauri 2, plain HTML/CSS/JS, Rust) to browse your music, edit tags,
+trim songs, add fades and delete songs. Everything can be done with the keyboard.
 
-* The original file is never touched.
-* The copy sits in the same folder and is named `Song (edited).mp3`, then `Song (edited 2).mp3`, and so on.
-  Editing an edited copy continues the numbering, so you never get `Song (edited) (edited)`.
-* Tags are kept (title, artist, album, year, track, lyrics ...). So is the cover picture
-  for mp3, m4a, flac and opus/ogg.
-* Works with mp3, opus, ogg, m4a/aac, flac, wav, wma, aiff, mka.
+* **Browse**: open a folder and see cover, file name, title, artist, album, time, track, type and size.
+* **Right-click a song** for: Trim and fade, Edit tags, Show in folder, Delete.
+* **Trim and fade** opens a panel on the right where you listen, choose the part to keep and add a fade.
+  It saves an **edited copy** (`Song (edited).mp3`, then `Song (edited 2).mp3` ...). The original is never touched.
+  Tags and cover are copied into the copy.
+* **Edit tags** opens a window with all the tags and the cover, with Save tags and Cancel. This one changes the song itself
+  (that is what editing tags means). While writing, the app keeps a temporary safety copy and puts the file back if anything fails.
+* **Delete** moves the song to the **Recycle Bin** after asking. You can restore it from there.
+* **Menu** has Open folder and Change source. Your choices are remembered in `settings.json`.
 
 ## What you need on Windows 11
 
-1. **ffmpeg and ffprobe on PATH** (you already have this). Test: `ffmpeg -version` and `ffprobe -version` in a new terminal.
-2. **Rust**: https://rustup.rs (choose the default MSVC toolchain).
-3. **Microsoft C++ Build Tools** ("Desktop development with C++"), needed by Rust on Windows.
+1. **ffmpeg and ffprobe on PATH** (you already have this). Test: `ffmpeg -version` in a new terminal.
+2. **Rust**: https://rustup.rs (default MSVC toolchain).
+3. **Microsoft C++ Build Tools** ("Desktop development with C++").
 4. **Node.js** (LTS), only used to run the Tauri command line tool.
 5. WebView2 is already part of Windows 11.
 
@@ -28,36 +30,50 @@ npm run dev        # opens the app; the first build takes a few minutes
 npm run build      # makes an installer in src-tauri\target\release\bundle
 ```
 
-## How to use it
+## Menu, source and settings
 
-1. **Open folder**. Tick "Include subfolders" if your music is in nested folders.
-2. **Right-click a song** (or double-click). The panel opens on the right.
-3. Drag the two pink handles on the waveform, or type times in the Start and End boxes.
-   Click the waveform to move the playhead, then use **Use playhead** to set Start or End exactly where you hear it.
-4. Set **Fade in** / **Fade out** (seconds) and the **Shape**. The bars in the waveform shrink to show the fade.
-5. **Preview cut** plays only the kept part with the fades applied. **Preview ending** plays the last seconds.
-6. **Save edited copy**. The result box offers "Show in folder" and "Edit this copy".
+* **Menu > Open folder** (Ctrl+O): choose the folder to show. It becomes your source.
+* **Menu > Change source** (Ctrl+Shift+O): the folders you used before. Pick one (or press its number). Delete removes it from the list. Browse adds a new one.
+* The last source opens by itself next time. If the folder is gone (a USB drive that is not plugged in), you get a message
+  and the choice is kept, not thrown away.
+* Also remembered: Include subfolders, the column you sorted by, and your fade settings (fade in, fade out, shape).
+* The file is `%APPDATA%\com.musictrimmer.app\settings.json`. **Menu > Show settings file** takes you there.
+  You can edit it by hand. If it is damaged, the app keeps it as `settings.json.bak` and starts with defaults.
 
-Space plays/pauses, Esc closes the panel.
+## Keyboard
 
-## Lossless cut vs. fades
+Every option has a key. The underlined letter is the key: **Alt + that letter**. **F1** shows the full list.
 
-* **Fades** need the audio to be re-encoded. The app re-encodes with the same codec and about the same bitrate as the original.
-  (Any re-encode of mp3/opus/aac is lossy by a small amount.)
-* **Lossless cut** copies the audio untouched, so quality is identical and it is very fast. It cannot do fades,
-  and cut points snap to the nearest audio frame (a few tens of milliseconds).
+| Where | Keys |
+|---|---|
+| Everywhere | Alt+M menu, Ctrl+O open folder, Ctrl+Shift+O change source, Alt+F or Ctrl+F filter (Esc clears), Alt+U subfolders, Alt+1 to Alt+8 sort by column |
+| Song list | Up/Down/Home/End/PageUp/PageDown move, Enter trim and fade, F2 edit tags, Delete delete, Menu key or Shift+F10 song menu |
+| Trim panel | Space or Alt+P play, Alt+C preview cut, Alt+E preview ending, Alt+S start, Alt+N end, [ and ] set start/end at the playhead, Alt+I fade in, Alt+O fade out, Alt+H shape, Alt+L lossless, Ctrl+S or Alt+V save copy, Alt+T edit tags, Esc or Alt+X close |
+| Edit tags | Alt+T title, A artist, R album artist, B album, Y year, K track, O track total, D disc, F disc total, G genre, M comment, H change cover, V remove cover, Enter or Alt+S save, Esc or Alt+C cancel |
+| Menus | press the underlined letter, or arrows and Enter, Esc closes |
 
-## How it works
+The only control without an underlined letter is the round close button of the panel (Alt+X, shown in its tooltip).
 
-* `src-tauri/src/audio.rs` builds the ffmpeg command. The key parts: `-map_metadata 0` (copy tags),
-  `-map 0:v:0` (copy cover, mp3/m4a/flac), `afade` filters for fades, `-n` (never overwrite a file).
-  Opus/ogg covers are stored as a `METADATA_BLOCK_PICTURE` tag, which ffmpeg's Ogg muxer will not take as a picture stream,
-  so the app writes the tags and picture through a temporary ffmetadata file instead.
-* `src-tauri/src/lib.rs` exposes the commands to the page. ffmpeg runs on a background thread so the window never freezes.
-* The player streams files through Tauri's asset protocol, limited to the folder you opened.
-* `src/` is the whole frontend (no build step, no framework).
+## Tags, covers and lossless cuts
+
+* Tags are read with the `lofty` library (no program is started per song, so big folders load fast).
+  The list appears at once and the tag columns and covers fill in as they are read.
+* Covers work for mp3, m4a, flac and opus/ogg. Small thumbnails are made only for the list.
+* If a field has several values (two artists) and you do not change it, it is left exactly as it was.
+* **Fades** re-encode the audio with the same codec and about the same bitrate as the original.
+  **Lossless cut** copies the audio untouched (no fades; cut points snap to the nearest audio frame).
+
+## How it is built
+
+* `src-tauri/src/audio.rs`: ffmpeg commands for trimming (`afade`, `-map_metadata 0`, cover handling, `-n` never overwrites).
+* `src-tauri/src/meta.rs`: reading and writing tags, thumbnails, Recycle Bin delete.
+* `src-tauri/src/settings.rs`: `settings.json` (written to a temp file and renamed, so it is never half-written).
+* `src-tauri/src/lib.rs`: the commands the page calls. Slow work runs on background threads so the window never freezes.
+* `src/`: `main.js` (app), `ui.js` (menus, dialogs, access keys), `util.js`, `index.html`, `style.css`. No build step.
 
 ## Tests
 
-`cargo test` inside `src-tauri` runs the ffmpeg tests: for mp3, opus, m4a and flac it cuts a tagged file with a cover
-picture and checks the copy's length, tags and cover, and that the original is byte-identical afterwards.
+`cargo test` in `src-tauri` runs 22 tests with real files: cutting with fades for mp3/opus/m4a/flac keeps length, tags and
+cover and leaves the original byte-identical; tag edits change only the edited fields and keep the audio decodable; cover
+replace/remove; rejected edits leave the file untouched; Recycle Bin delete; settings repair.
+(They need ffmpeg on PATH and skip themselves if it is missing.)

@@ -1,67 +1,19 @@
-"use strict";
+import {
+  $, h, clamp, fmtTime, fmtDuration, fmtSize, fmtTrack, parseTime, fileName, mnemonic,
+} from "./util.js";
+import {
+  openMenu, closeMenu, isMenuOpen, showDialog, openDialogEl,
+  installAccessKeys, annotateKeys, isTextEntry,
+} from "./ui.js";
 
 // ---------------------------------------------------------------------------
-// Tauri bridge (window.__TAURI__ is available because withGlobalTauri is on)
+// Tauri bridge (window.__TAURI__ exists because withGlobalTauri is on)
 // ---------------------------------------------------------------------------
 const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
 const fileUrl = (path) => tauri.core.convertFileSrc(path);
 
-// ---------------------------------------------------------------------------
-// Small helpers
-// ---------------------------------------------------------------------------
-const $ = (id) => document.getElementById(id);
-
-function h(tag, props = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v);
-  }
-  for (const kid of kids.flat()) {
-    if (kid == null) continue;
-    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
-  }
-  return el;
-}
-
-function fmtTime(t) {
-  if (!isFinite(t) || t < 0) t = 0;
-  const m = Math.floor(t / 60);
-  const s = t - m * 60;
-  return `${m}:${s.toFixed(3).padStart(6, "0")}`;
-}
-
-function fmtDuration(t) {
-  const total = Math.round(t);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-function fmtSize(n) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
-
-/** "83.5", "1:23.5" or "1:02:03" -> seconds, or null when it is not a time. */
-function parseTime(text) {
-  const parts = text.trim().replace(",", ".").split(":");
-  if (parts.length > 3 || parts.some((p) => p.trim() === "")) return null;
-  let total = 0;
-  for (const p of parts) {
-    const n = Number(p);
-    if (!isFinite(n) || n < 0) return null;
-    total = total * 60 + n;
-  }
-  return total;
-}
-
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const EDITED_RE = /\s\(edited(?: (\d+))?\)$/;
-
 // Codecs the backend can re-encode (needed for fades). Keep in sync with encoder_for() in audio.rs.
 const REENCODABLE = new Set(["mp3", "opus", "vorbis", "aac", "wmav2", "wmav1", "flac", "alac"]);
 const canReencode = (codec) => REENCODABLE.has(codec) || codec.startsWith("pcm_");
@@ -71,26 +23,55 @@ const canReencode = (codec) => REENCODABLE.has(codec) || codec.startsWith("pcm_"
 // ---------------------------------------------------------------------------
 const state = {
   dir: null,
-  tracks: [],
+  tracks: [], // { name, relDir, path, ext, size, modified, meta }
   sort: { key: "name", dir: 1 },
   filter: "",
   selected: null, // path
-  editing: null, // { track, info, start, end, peaks, loadToken }
+  editing: null, // { path, track, info, start, end, peaks, loadToken }
+  metaToken: 0,
 };
+/** Mirrors settings.json (see settings.rs). */
+let settings = {
+  sourceFolder: null,
+  recentFolders: [],
+  includeSubfolders: false,
+  sortKey: "name",
+  sortDir: 1,
+  fadeIn: 0,
+  fadeOut: 2,
+  curve: "qsin",
+};
+/** path -> { size, modified, meta }: tags are only re-read when a file changed. */
+const metaCache = new Map();
 
 const audio = $("audio");
-let previewing = null; // { start, end } while "Preview cut" / "Preview ending" is running
+let previewing = null; // { start, end } while "Preview cut" / "Preview ending" runs
 let rafId = 0;
 
+const trackByPath = (p) => state.tracks.find((t) => t.path === p);
+
 // ---------------------------------------------------------------------------
-// Status + banner
+// Status + banner + settings persistence
 // ---------------------------------------------------------------------------
-function setStatus(text) {
-  $("status").textContent = text;
-}
+const setStatus = (text) => { $("status").textContent = text; };
 function showBanner(text) {
   $("banner").textContent = text;
   $("banner").hidden = false;
+}
+const hideBanner = () => { $("banner").hidden = true; };
+
+let saveTimer = 0;
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    invoke("save_settings", { settings }).catch((e) => setStatus(`Could not save your settings: ${e}`));
+  }, 250);
+}
+
+function rememberFolder(dir) {
+  settings.sourceFolder = dir;
+  settings.recentFolders = [dir, ...settings.recentFolders.filter((f) => f !== dir)].slice(0, 8);
+  persist();
 }
 
 // ---------------------------------------------------------------------------
@@ -99,116 +80,665 @@ function showBanner(text) {
 async function chooseFolder() {
   try {
     const picked = await tauri.dialog.open({ directory: true, multiple: false, title: "Choose your music folder" });
-    if (picked) await loadFolder(picked);
+    if (picked) return await loadFolder(picked, { remember: true });
   } catch (e) {
     setStatus(`Could not open the folder picker: ${e}`);
   }
+  return false;
 }
 
-async function loadFolder(dir, { keepPanel = false } = {}) {
+function attachMeta(tracks) {
+  for (const t of tracks) {
+    const c = metaCache.get(t.path);
+    t.meta = c && c.size === t.size && c.modified === t.modified ? c.meta : null;
+  }
+}
+
+async function listFolder(dir) {
+  const tracks = await invoke("list_audio", { dir, recursive: settings.includeSubfolders });
+  attachMeta(tracks);
+  return tracks;
+}
+
+async function loadFolder(dir, { keepPanel = false, remember = false } = {}) {
   setStatus("Reading folder...");
+  let tracks;
   try {
-    state.tracks = await invoke("list_audio", { dir, recursive: $("recursive").checked });
+    tracks = await listFolder(dir);
   } catch (e) {
     setStatus(`Could not read the folder: ${e}`);
-    return;
+    return false;
   }
+  hideBanner();
   state.dir = dir;
+  state.tracks = tracks;
+  if (remember) rememberFolder(dir);
   const label = $("dirLabel");
   label.replaceChildren(h("bdi", {}, dir));
   label.title = dir;
   $("filter").disabled = false;
   if (!keepPanel) closePanel();
   renderList();
+  loadMetas();
+  return true;
+}
+
+/** Re-lists the current folder (after saving a copy). Cached tags are reused. */
+async function refreshList(freshPath = null) {
+  state.tracks = await listFolder(state.dir);
+  if (state.editing) state.editing.track = trackByPath(state.editing.path) || state.editing.track;
+  renderList({ freshPath });
+  loadMetas();
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const SORT_VALUE = {
+  title: (t) => t.meta?.title || "",
+  artist: (t) => t.meta?.artist || "",
+  album: (t) => t.meta?.album || "",
+  duration: (t) => t.meta?.duration || 0,
+  track: (t) => t.meta?.track ?? null,
+  ext: (t) => t.ext,
+  size: (t) => t.size,
+};
+const META_SORT_KEYS = new Set(["title", "artist", "album", "duration", "track"]);
+
+function compareTracks(a, b) {
+  const { key, dir } = state.sort;
+  const byName = () => collator.compare(a.relDir, b.relDir) || collator.compare(a.name, b.name);
+  if (key === "name") return byName() * dir;
+  const va = SORT_VALUE[key](a), vb = SORT_VALUE[key](b);
+  const ea = va === "" || va == null || va === 0, eb = vb === "" || vb == null || vb === 0;
+  if (ea && eb) return byName();
+  if (ea) return 1; // songs without a value always go last
+  if (eb) return -1;
+  const r = typeof va === "number" ? va - vb : collator.compare(va, vb);
+  return (r || byName()) * (r ? dir : 1);
 }
 
 function visibleTracks() {
   const q = state.filter.trim().toLowerCase();
   let list = state.tracks;
-  if (q) list = list.filter((t) => (t.relDir + "/" + t.name).toLowerCase().includes(q));
-  const { key, dir } = state.sort;
-  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-  return [...list].sort((a, b) => {
-    let r;
-    if (key === "name") r = collator.compare(a.relDir, b.relDir) || collator.compare(a.name, b.name);
-    else if (key === "ext") r = a.ext.localeCompare(b.ext) || collator.compare(a.name, b.name);
-    else r = a[key] - b[key];
-    return r * dir;
-  });
+  if (q) {
+    list = list.filter((t) =>
+      [t.relDir, t.name, t.meta?.title, t.meta?.artist, t.meta?.album].some((s) => s && s.toLowerCase().includes(q))
+    );
+  }
+  return [...list].sort(compareTracks);
 }
 
-function renderList(freshPath = null) {
+function rowCells(t) {
+  const m = t.meta && !t.meta.error ? t.meta : null;
+  const edited = EDITED_RE.test(t.name.replace(/\.[^.]+$/, ""));
+  const cover = m?.cover
+    ? h("img", { class: "thumb", src: m.cover, alt: "", width: "32", height: "32" })
+    : h("span", { class: "thumb no-cover", "aria-hidden": "true" });
+  const text = (v) => h("td", { title: v || false }, v || "");
+  return [
+    h("td", { class: "cell-cover" }, cover),
+    h(
+      "td",
+      { title: t.path },
+      t.relDir ? h("span", { class: "dirpart" }, t.relDir + "\\") : null,
+      t.name,
+      edited ? h("span", { class: "badge" }, "edited") : null
+    ),
+    t.meta?.error
+      ? h("td", { class: "unreadable", title: t.meta.error }, "Tags unreadable")
+      : text(m?.title),
+    text(m?.artist),
+    text(m?.album),
+    h("td", { class: "muted num" }, m ? fmtDuration(m.duration) : ""),
+    h("td", { class: "muted num" }, fmtTrack(m)),
+    h("td", { class: "muted" }, t.ext),
+    h("td", { class: "muted num" }, fmtSize(t.size)),
+  ];
+}
+
+function makeRow(t) {
+  const tr = h("tr", { "data-path": t.path, tabindex: "-1", "aria-selected": String(t.path === state.selected) }, rowCells(t));
+  if (t.path === state.selected) tr.classList.add("selected");
+  if (state.editing && t.path === state.editing.path) tr.classList.add("editing");
+  return tr;
+}
+
+const rowEl = (path) => [...$("rows").children].find((tr) => tr.dataset.path === path) || null;
+
+function updateRow(t) {
+  const tr = rowEl(t.path);
+  if (tr) tr.replaceChildren(...rowCells(t));
+}
+
+function renderList({ freshPath = null } = {}) {
+  const rowsEl = $("rows");
+  const hadFocus = rowsEl.contains(document.activeElement);
   const tracks = visibleTracks();
-  const empty = state.tracks.length === 0;
-  $("empty").hidden = !empty && state.dir !== null;
-  $("table").hidden = state.dir === null;
+  const noFolder = state.dir === null;
+  const noMusic = !noFolder && state.tracks.length === 0;
 
-  if (state.dir !== null && empty) {
-    $("empty").hidden = false;
-    $("empty").querySelector("h1").textContent = "No music found here";
-    $("empty").querySelector("p").textContent =
+  $("empty").hidden = !(noFolder || noMusic);
+  $("table").hidden = noFolder || noMusic;
+  if (noMusic) {
+    $("emptyTitle").textContent = "No music found here";
+    $("emptyText").textContent =
       "This folder has no audio files (mp3, opus, ogg, m4a, flac, wav and more). Try another folder, or tick \u201cInclude subfolders\u201d.";
-    $("table").hidden = true;
   }
 
-  const rows = $("rows");
-  rows.replaceChildren();
+  rowsEl.replaceChildren();
   for (const t of tracks) {
-    const edited = EDITED_RE.test(t.name.replace(/\.[^.]+$/, ""));
-    const tr = h(
-      "tr",
-      { "data-path": t.path },
-      h(
-        "td",
-        { title: t.path },
-        t.relDir ? h("span", { class: "dirpart" }, t.relDir + "\\") : null,
-        t.name,
-        edited ? h("span", { class: "badge" }, "edited") : null
-      ),
-      h("td", { class: "muted" }, t.ext),
-      h("td", { class: "muted num" }, fmtSize(t.size)),
-      h("td", { class: "muted" }, new Date(t.modified * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }))
-    );
-    if (t.path === state.selected) tr.classList.add("selected");
-    if (state.editing && t.path === state.editing.track.path) tr.classList.add("editing");
+    const tr = makeRow(t);
     if (t.path === freshPath) tr.classList.add("fresh");
-    tr.addEventListener("click", () => selectRow(t.path));
-    tr.addEventListener("dblclick", () => openEditor(t));
-    tr.addEventListener("contextmenu", (ev) => {
-      ev.preventDefault();
-      selectRow(t.path);
-      openEditor(t);
-    });
-    rows.append(tr);
+    rowsEl.append(tr);
   }
+  if (!rowsEl.querySelector(".selected")) state.selected = null;
+  fixTabStop();
+
   for (const th of document.querySelectorAll("th[data-sort]")) {
     th.setAttribute("aria-sort", th.dataset.sort === state.sort.key ? (state.sort.dir === 1 ? "ascending" : "descending") : "none");
   }
-  setStatus(
-    state.dir === null
-      ? "Ready"
-      : `${tracks.length}${tracks.length !== state.tracks.length ? " of " + state.tracks.length : ""} songs`
-  );
-  if (freshPath) rows.querySelector(".fresh")?.scrollIntoView({ block: "nearest" });
+  if (!noFolder) {
+    const total = state.tracks.length;
+    setStatus(`${tracks.length}${tracks.length !== total ? " of " + total : ""} songs`);
+  }
+  if (freshPath) rowsEl.querySelector(".fresh")?.scrollIntoView({ block: "nearest" });
+  if (hadFocus) (rowEl(state.selected) || rowsEl.firstElementChild)?.focus();
 }
 
-function selectRow(path) {
+/** Exactly one row is reachable with Tab; arrow keys move between rows. */
+function fixTabStop() {
+  const rows = [...$("rows").children];
+  const target = rows.find((r) => r.dataset.path === state.selected) || rows[0];
+  for (const r of rows) r.tabIndex = r === target ? 0 : -1;
+}
+
+function selectRow(path, { focus = false } = {}) {
   state.selected = path;
-  for (const tr of $("rows").children) tr.classList.toggle("selected", tr.dataset.path === path);
+  for (const tr of $("rows").children) {
+    const on = tr.dataset.path === path;
+    tr.classList.toggle("selected", on);
+    tr.setAttribute("aria-selected", String(on));
+  }
+  fixTabStop();
+  const tr = rowEl(path);
+  if (tr && focus) {
+    tr.focus();
+    tr.scrollIntoView({ block: "nearest" });
+  }
 }
 
 function markEditingRow() {
-  const p = state.editing?.track.path;
+  const p = state.editing?.path;
   for (const tr of $("rows").children) tr.classList.toggle("editing", tr.dataset.path === p);
 }
 
+// --- reading tags in the background so the list shows up straight away ---
+const META_BATCH = 24;
+async function loadMetas() {
+  const token = ++state.metaToken;
+  const order = new Map(visibleTracks().map((t, i) => [t.path, i]));
+  const todo = state.tracks.filter((t) => !t.meta).sort((a, b) => (order.get(a.path) ?? 1e9) - (order.get(b.path) ?? 1e9));
+  if (!todo.length) return afterMetas(token);
+  let done = 0;
+  for (let i = 0; i < todo.length; i += META_BATCH) {
+    const batch = todo.slice(i, i + META_BATCH);
+    let metas = [];
+    try {
+      metas = await invoke("read_meta", { paths: batch.map((t) => t.path) });
+    } catch (e) {
+      metas = batch.map((t) => ({ path: t.path, error: String(e) }));
+    }
+    if (token !== state.metaToken) return; // another folder was opened meanwhile
+    batch.forEach((t, j) => {
+      t.meta = metas[j] || { path: t.path, error: "No answer from the reader." };
+      metaCache.set(t.path, { size: t.size, modified: t.modified, meta: t.meta });
+      updateRow(t);
+    });
+    done += batch.length;
+    setStatus(`Reading tags ${done} of ${todo.length}...`);
+  }
+  afterMetas(token);
+}
+
+function afterMetas(token) {
+  if (token !== state.metaToken) return;
+  // Sorting and filtering by a tag only becomes correct once all tags are in.
+  if (META_SORT_KEYS.has(state.sort.key) || state.filter.trim()) renderList();
+  else setStatus(`${visibleTracks().length} songs`);
+}
+
+// --- keyboard on the list ---
+$("rows").addEventListener("keydown", (ev) => {
+  const tr = ev.target.closest?.("tr");
+  if (!tr || ev.target !== tr) return;
+  const rows = [...$("rows").children];
+  const i = rows.indexOf(tr);
+  const move = (n) => {
+    const to = rows[clamp(n, 0, rows.length - 1)];
+    if (to) selectRow(to.dataset.path, { focus: true });
+  };
+  const track = trackByPath(tr.dataset.path);
+  switch (ev.key) {
+    case "ArrowDown": ev.preventDefault(); move(i + 1); break;
+    case "ArrowUp": ev.preventDefault(); move(i - 1); break;
+    case "Home": ev.preventDefault(); move(0); break;
+    case "End": ev.preventDefault(); move(rows.length - 1); break;
+    case "PageDown": ev.preventDefault(); move(i + 10); break;
+    case "PageUp": ev.preventDefault(); move(i - 10); break;
+    case "Enter": ev.preventDefault(); if (track) openEditor(track); break;
+    case "F2": ev.preventDefault(); if (track) openTagEditor(track); break;
+    case "Delete": ev.preventDefault(); if (track) askDelete(track); break;
+    case "ContextMenu": ev.preventDefault(); if (track) openRowMenuAtRow(track, tr); break;
+    case "F10": if (ev.shiftKey && track) { ev.preventDefault(); openRowMenuAtRow(track, tr); } break;
+  }
+});
+$("rows").addEventListener("click", (ev) => {
+  const tr = ev.target.closest("tr");
+  if (tr) selectRow(tr.dataset.path);
+});
+$("rows").addEventListener("dblclick", (ev) => {
+  const tr = ev.target.closest("tr");
+  const t = tr && trackByPath(tr.dataset.path);
+  if (t) openEditor(t);
+});
+$("rows").addEventListener("contextmenu", (ev) => {
+  const tr = ev.target.closest("tr");
+  const t = tr && trackByPath(tr.dataset.path);
+  if (!t) return;
+  ev.preventDefault();
+  selectRow(t.path);
+  if (ev.clientX === 0 && ev.clientY === 0) openRowMenuAtRow(t, tr);
+  else openRowMenu(t, ev.clientX, ev.clientY, tr);
+});
+
 // ---------------------------------------------------------------------------
-// Editor panel
+// Menus
 // ---------------------------------------------------------------------------
+function openRowMenu(track, x, y, returnTo) {
+  openMenu({
+    x, y, returnTo, label: "Song actions",
+    items: [
+      { label: "&Trim and fade\u2026", hint: "Enter", run: () => openEditor(track) },
+      { label: "&Edit tags\u2026", hint: "F2", run: () => openTagEditor(track) },
+      { label: "&Show in folder", run: () => invoke("reveal_in_folder", { path: track.path }).catch((e) => setStatus(String(e))) },
+      { separator: true },
+      { label: "&Delete\u2026", hint: "Delete", run: () => askDelete(track) },
+    ],
+  });
+}
+function openRowMenuAtRow(track, tr) {
+  const r = tr.getBoundingClientRect();
+  openRowMenu(track, r.left + 64, r.bottom - 6, tr);
+}
+
+function openAppMenu() {
+  const btn = $("menuBtn");
+  if (btn.getAttribute("aria-expanded") === "true") return closeMenu();
+  const r = btn.getBoundingClientRect();
+  openMenu({
+    x: r.left, y: r.bottom + 4, anchor: btn, label: "Main menu",
+    items: [
+      { label: "&Open folder\u2026", hint: "Ctrl+O", run: chooseFolder },
+      { label: "&Change source\u2026", hint: "Ctrl+Shift+O", run: openSourceDialog },
+      { separator: true },
+      { label: "&Keyboard shortcuts", hint: "F1", run: openHelp },
+      { label: "Show &settings file", run: showSettingsFile },
+    ],
+  });
+}
+
+async function showSettingsFile() {
+  try {
+    await invoke("save_settings", { settings }); // make sure the file exists before pointing at it
+    await invoke("reveal_in_folder", { path: await invoke("settings_path") });
+  } catch (e) {
+    setStatus(`Could not show the settings file: ${e}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Edit tags window
+// ---------------------------------------------------------------------------
+let tagCtx = null; // { track, coverAction, coverPath, cover }
+
+const TAG_FIELDS = [
+  ["tTitle", "title"], ["tArtist", "artist"], ["tAlbumArtist", "albumArtist"], ["tAlbum", "album"],
+  ["tGenre", "genre"], ["tComment", "comment"],
+];
+const TAG_NUMBERS = [
+  ["tYear", "year", "Year", 1, 9999], ["tTrack", "track", "Track", 0, 9999], ["tTrackTotal", "trackTotal", "Track total", 0, 9999],
+  ["tDisc", "disc", "Disc", 0, 999], ["tDiscTotal", "discTotal", "Disc total", 0, 999],
+];
+
+function renderTagCover() {
+  const box = $("tagCover");
+  const c = tagCtx;
+  box.replaceChildren();
+  let note;
+  if (c.coverAction === "remove") {
+    box.textContent = "No cover";
+    note = "The cover is removed when you save.";
+  } else if (c.coverAction === "replace") {
+    if (c.cover) box.append(h("img", { src: c.cover, alt: "" }));
+    else box.textContent = "New cover";
+    note = `New cover: ${fileName(c.coverPath)}. It is saved with the tags.`;
+  } else if (c.cover) {
+    box.append(h("img", { src: c.cover, alt: "" }));
+    note = "Current cover.";
+  } else if (c.hasCover) {
+    box.textContent = "Cover";
+    note = "This song has a cover that cannot be previewed.";
+  } else {
+    box.textContent = "No cover";
+    note = "This song has no cover.";
+  }
+  $("tagCoverNote").textContent = note;
+  $("coverRemove").disabled = c.coverAction === "remove" || (!c.hasCover && c.coverAction !== "replace");
+}
+
+async function openTagEditor(track) {
+  let m = track.meta;
+  if (!m || m.error) {
+    try {
+      [m] = await invoke("read_meta", { paths: [track.path] });
+    } catch (e) {
+      return setStatus(`Could not read the tags: ${e}`);
+    }
+    track.meta = m;
+  }
+  if (!m || m.error) return setStatus(`Cannot read the tags of ${track.name}: ${m?.error || "unknown error"}`);
+
+  tagCtx = { track, coverAction: "keep", coverPath: null, cover: m.cover, hasCover: m.hasCover };
+  $("tagsFile").textContent = track.name;
+  for (const [id, key] of TAG_FIELDS) $(id).value = m[key] ?? "";
+  for (const [id, key] of TAG_NUMBERS) {
+    $(id).value = m[key] ?? "";
+    $(id).classList.remove("bad");
+  }
+  $("tagsError").hidden = true;
+  $("tagsSave").disabled = false;
+  renderTagCover();
+  const closed = showDialog($("tagsDlg"));
+  $("tTitle").focus(); // after showModal, which would otherwise focus the first button
+  await closed;
+}
+
+function readTagForm() {
+  const edit = { path: tagCtx.track.path, coverAction: tagCtx.coverAction, coverPath: tagCtx.coverPath };
+  for (const [id, key] of TAG_FIELDS) edit[key] = $(id).value.trim();
+  for (const [id, key, label, min, max] of TAG_NUMBERS) {
+    const el = $(id);
+    el.classList.remove("bad");
+    const raw = el.value.trim();
+    if (raw === "") { edit[key] = null; continue; }
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      el.classList.add("bad");
+      return { error: `${label} must be a whole number from ${min} to ${max}.`, field: el };
+    }
+    edit[key] = n;
+  }
+  return { edit };
+}
+
+function tagError(text, field) {
+  const box = $("tagsError");
+  box.textContent = text;
+  box.hidden = false;
+  field?.focus();
+}
+
+$("tagsForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!tagCtx || $("tagsSave").disabled) return;
+  const { edit, error, field } = readTagForm();
+  if (error) return tagError(error, field);
+  $("tagsError").hidden = true;
+  $("tagsSave").disabled = true;
+  const { track } = tagCtx;
+  const wasLoaded = releaseAudio(track.path); // Windows will not rewrite a file that is playing
+  try {
+    const meta = await invoke("write_tags", { edit });
+    track.meta = meta;
+    metaCache.set(track.path, { size: track.size, modified: track.modified, meta });
+    // the file changed on disk, so its size and date changed too
+    const fresh = (await invoke("list_audio", { dir: state.dir, recursive: settings.includeSubfolders })).find((x) => x.path === track.path);
+    if (fresh) {
+      Object.assign(track, { size: fresh.size, modified: fresh.modified });
+      metaCache.set(track.path, { size: fresh.size, modified: fresh.modified, meta });
+    }
+    updateRow(track);
+    if (state.editing?.path === track.path) renderPanelTags();
+    setStatus(`Saved the tags of ${track.name}`);
+    $("tagsDlg").close("saved");
+    if (META_SORT_KEYS.has(state.sort.key)) renderList();
+  } catch (e) {
+    $("tagsSave").disabled = false;
+    tagError(String(e));
+  } finally {
+    if (wasLoaded) restoreAudio(track.path);
+  }
+});
+$("tagsCancel").addEventListener("click", () => $("tagsDlg").close("cancel"));
+
+$("coverChange").addEventListener("click", async () => {
+  try {
+    const picked = await tauri.dialog.open({
+      multiple: false, title: "Choose a cover picture",
+      filters: [{ name: "Pictures", extensions: ["jpg", "jpeg", "png"] }],
+    });
+    if (!picked) return;
+    const preview = await invoke("preview_cover", { path: picked });
+    tagCtx.coverAction = "replace";
+    tagCtx.coverPath = picked;
+    tagCtx.cover = preview;
+    $("tagsError").hidden = true;
+    renderTagCover();
+  } catch (e) {
+    tagError(String(e));
+  }
+});
+$("coverRemove").addEventListener("click", () => {
+  tagCtx.coverAction = "remove";
+  tagCtx.coverPath = null;
+  tagCtx.cover = null;
+  renderTagCover();
+  $("tTitle").focus();
+});
+
+// ---------------------------------------------------------------------------
+// Delete
+// ---------------------------------------------------------------------------
+let deleteCtx = null;
+
+async function askDelete(track) {
+  deleteCtx = { track };
+  $("confirmName").textContent = track.name;
+  $("confirmError").hidden = true;
+  $("confirmOk").disabled = false;
+  const result = await showDialog($("confirmDlg"));
+  if (result === "deleted") afterDelete(track);
+  deleteCtx = null;
+}
+
+$("confirmCancel").addEventListener("click", () => $("confirmDlg").close("cancel"));
+$("confirmOk").addEventListener("click", async () => {
+  if (!deleteCtx) return;
+  const { track } = deleteCtx;
+  $("confirmOk").disabled = true;
+  const wasLoaded = releaseAudio(track.path); // a playing file cannot be deleted on Windows
+  try {
+    await invoke("delete_file", { path: track.path });
+    $("confirmDlg").close("deleted");
+  } catch (e) {
+    if (wasLoaded) restoreAudio(track.path);
+    $("confirmError").textContent = String(e);
+    $("confirmError").hidden = false;
+    $("confirmOk").disabled = false;
+  }
+});
+
+function afterDelete(track) {
+  const before = visibleTracks();
+  const idx = before.findIndex((t) => t.path === track.path);
+  state.tracks = state.tracks.filter((t) => t.path !== track.path);
+  metaCache.delete(track.path);
+  if (state.editing?.path === track.path) closePanel();
+  const next = before.filter((t) => t.path !== track.path);
+  const neighbour = next[Math.min(idx, next.length - 1)];
+  state.selected = neighbour?.path ?? null;
+  renderList();
+  if (neighbour) selectRow(neighbour.path, { focus: true });
+  else $("menuBtn").focus();
+  setStatus(`Moved ${track.name} to the Recycle Bin`);
+}
+
+// ---------------------------------------------------------------------------
+// Change source
+// ---------------------------------------------------------------------------
+async function openSourceDialog() {
+  renderSourceList();
+  await showDialog($("sourceDlg"));
+}
+
+function renderSourceList() {
+  const list = $("sourceList");
+  list.replaceChildren();
+  const folders = settings.recentFolders;
+  $("sourceEmpty").hidden = folders.length > 0;
+  folders.forEach((f, i) => {
+    const current = f === state.dir;
+    const pick = h(
+      "button",
+      {
+        class: "source-item", type: "button", "aria-current": current ? "true" : false,
+        "data-bare": i < 9 ? String(i + 1) : false, "data-tip": f,
+      },
+      h("span", { class: "num" }, i < 9 ? `${i + 1}` : ""),
+      h("span", { class: "path" }, f),
+      current ? h("span", { class: "now" }, "open now") : null
+    );
+    pick.addEventListener("click", async () => {
+      $("sourceDlg").close("picked");
+      if (!(await loadFolder(f, { remember: true }))) {
+        showBanner(`The folder \u201c${f}\u201d could not be opened. Check that it still exists and the drive is connected.`);
+      }
+    });
+    pick.addEventListener("keydown", (ev) => {
+      if (ev.key === "Delete") { ev.preventDefault(); removeSource(f); }
+    });
+    const remove = h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${f} from the list`, title: "Remove from list (Delete)" }, "\u2715");
+    remove.addEventListener("click", () => removeSource(f));
+    list.append(h("li", {}, pick, remove));
+  });
+  annotateKeys(list);
+  list.querySelector(".source-item")?.focus();
+}
+
+function removeSource(f) {
+  settings.recentFolders = settings.recentFolders.filter((x) => x !== f);
+  if (settings.sourceFolder === f) settings.sourceFolder = settings.recentFolders[0] ?? null;
+  persist();
+  renderSourceList();
+}
+
+$("sourceClose").addEventListener("click", () => $("sourceDlg").close("close"));
+$("sourceBrowse").addEventListener("click", async () => {
+  $("sourceDlg").close("browse");
+  await chooseFolder();
+});
+
+// ---------------------------------------------------------------------------
+// Keyboard help
+// ---------------------------------------------------------------------------
+const SHORTCUTS = [
+  ["Everywhere", [
+    ["Alt+M", "Open the menu"],
+    ["Ctrl+O", "Open folder"],
+    ["Ctrl+Shift+O", "Change source"],
+    ["Alt+F or Ctrl+F", "Filter the list (Esc clears it)"],
+    ["Alt+U", "Include subfolders on or off"],
+    ["Alt+1 to Alt+8", "Sort by file name, title, artist, album, time, track, type, size"],
+    ["F1", "Show this list"],
+  ]],
+  ["Song list", [
+    ["Up, Down, Home, End, Page Up, Page Down", "Move between songs"],
+    ["Enter", "Trim and fade"],
+    ["F2", "Edit tags"],
+    ["Delete", "Delete the song (to the Recycle Bin)"],
+    ["Menu key or Shift+F10", "Open the song menu (same as right-click)"],
+  ]],
+  ["Trim and fade panel", [
+    ["Space or Alt+P", "Play or pause"],
+    ["Alt+C", "Preview cut"],
+    ["Alt+E", "Preview ending"],
+    ["Alt+S", "Start time"],
+    ["Alt+N", "End time"],
+    ["[ and ]", "Set start or end at the playhead"],
+    ["Alt+I", "Fade in"],
+    ["Alt+O", "Fade out"],
+    ["Alt+H", "Fade shape"],
+    ["Alt+L", "Lossless cut on or off"],
+    ["Ctrl+S or Alt+V", "Save edited copy"],
+    ["Alt+T", "Edit tags"],
+    ["Esc or Alt+X", "Close the panel"],
+  ]],
+  ["Edit tags window", [
+    ["Alt+T, A, R, B, Y", "Title, artist, album artist, album, year"],
+    ["Alt+K and Alt+O", "Track number and track total"],
+    ["Alt+D and Alt+F", "Disc number and disc total"],
+    ["Alt+G and Alt+M", "Genre and comment"],
+    ["Alt+H and Alt+V", "Change cover and remove cover"],
+    ["Enter or Alt+S", "Save tags"],
+    ["Esc or Alt+C", "Cancel"],
+  ]],
+  ["Menus", [
+    ["Underlined letter", "Choose that item"],
+    ["Up, Down, Home, End, Enter", "Move and choose"],
+    ["Esc", "Close the menu"],
+  ]],
+];
+
+function openHelp() {
+  const body = $("helpBody");
+  body.replaceChildren();
+  for (const [title, rows] of SHORTCUTS) {
+    body.append(h("h3", {}, title));
+    body.append(h("dl", {}, rows.flatMap(([k, d]) => [h("dt", {}, ...k.split(/( or | and | to |, )/).map((p, i) => (i % 2 ? ` ${p.trim()} `.replace(/^ ,/, ",") : h("kbd", {}, p)))), h("dd", {}, d)])));
+  }
+  showDialog($("helpDlg"));
+}
+$("helpClose").addEventListener("click", () => $("helpDlg").close("close"));
+
+// ---------------------------------------------------------------------------
+// Trim and fade panel
+// ---------------------------------------------------------------------------
+const num = (input) => {
+  const v = Number(input.value);
+  return isFinite(v) && v > 0 ? v : 0;
+};
+
+function setPlayLabel(playing) {
+  $("playBtn").replaceChildren(h("u", {}, "P"), playing ? "ause" : "lay");
+}
+
+function releaseAudio(path) {
+  if (state.editing?.path !== path) return false;
+  stopPlayback();
+  audio.removeAttribute("src");
+  audio.load();
+  return true;
+}
+function restoreAudio(path) {
+  if (state.editing?.path !== path) return;
+  audio.src = fileUrl(path);
+  audio.load();
+}
+
 async function openEditor(track) {
+  closeMenu({ restoreFocus: false });
   stopPlayback();
   const token = Symbol("load");
-  state.editing = { track, info: null, start: 0, end: 0, peaks: null, loadToken: token };
+  state.editing = { path: track.path, track, info: null, start: 0, end: 0, peaks: null, loadToken: token };
   markEditingRow();
   $("main").classList.add("has-panel");
   $("panel").hidden = false;
@@ -229,7 +759,7 @@ async function openEditor(track) {
     showResult({ error: String(e) });
     return;
   }
-  if (state.editing?.loadToken !== token) return; // user opened another song meanwhile
+  if (state.editing?.loadToken !== token) return;
 
   const ed = state.editing;
   ed.info = info;
@@ -241,51 +771,50 @@ async function openEditor(track) {
     info.bitrate ? `${Math.round(info.bitrate / 1000)} kbps` : null,
     info.sampleRate ? `${(info.sampleRate / 1000).toFixed(1)} kHz` : null,
     info.channels === 1 ? "mono" : info.channels === 2 ? "stereo" : info.channels ? `${info.channels} ch` : null,
-  ]
-    .filter(Boolean)
-    .join("  \u00b7  ");
+  ].filter(Boolean).join("  \u00b7  ");
 
-  renderTags(info);
+  renderPanelTags();
   const reencodable = canReencode(info.codec);
   $("lossless").checked = !reencodable;
   $("lossless").disabled = !reencodable;
-  $("fadeIn").value = "0";
-  $("fadeOut").value = reencodable ? "2" : "0";
-  $("curve").value = "qsin";
+  $("fadeIn").value = String(reencodable ? settings.fadeIn : 0);
+  $("fadeOut").value = String(reencodable ? settings.fadeOut : 0);
+  $("curve").value = settings.curve;
   setControlsEnabled(true);
+  $("lossless").disabled = !reencodable;
   syncInputs();
   updateFxState();
 
   $("tTotal").textContent = fmtTime(info.duration);
   audio.src = fileUrl(track.path);
   audio.load();
-
   loadWaveform(track, token);
 }
 
-function renderTags(info) {
-  const t = info.tags;
-  const rows = [
-    ["Title", t.title],
-    ["Artist", t.artist],
-    ["Album", t.album],
-    ["Year", t.date || t.year],
-    ["Track", t.track || t.tracknumber],
-  ].filter(([, v]) => v);
+function renderPanelTags() {
+  const ed = state.editing;
+  if (!ed?.info) return;
+  const m = trackByPath(ed.path)?.meta;
+  const t = ed.info.tags;
+  const useMeta = m && !m.error;
+  const rows = useMeta
+    ? [["Title", m.title], ["Artist", m.artist], ["Album", m.album], ["Year", m.year], ["Track", fmtTrack(m)]]
+    : [["Title", t.title], ["Artist", t.artist], ["Album", t.album], ["Year", t.date || t.year], ["Track", t.track || t.tracknumber]];
   const dl = $("pTags");
   dl.replaceChildren();
-  for (const [k, v] of rows) dl.append(h("dt", {}, k), h("dd", {}, v));
-  if (info.hasCover) dl.append(h("dt", {}, "Cover"), h("dd", {}, "embedded picture"));
+  for (const [k, v] of rows) if (v) dl.append(h("dt", {}, k), h("dd", {}, String(v)));
+  if (useMeta ? m.hasCover : ed.info.hasCover) dl.append(h("dt", {}, "Cover"), h("dd", {}, "embedded picture"));
   if (!dl.children.length) dl.append(h("dd", { class: "none" }, "This file has no tags."));
 }
 
 function setControlsEnabled(on) {
-  for (const id of ["playBtn", "previewBtn", "previewEndBtn", "startInput", "endInput", "startHere", "endHere", "saveBtn", "fadeIn", "fadeOut", "curve", "lossless"]) {
+  for (const id of ["playBtn", "previewBtn", "previewEndBtn", "startInput", "endInput", "startHere", "endHere", "saveBtn", "fadeIn", "fadeOut", "curve", "lossless", "editTagsBtn"]) {
     $(id).disabled = !on;
   }
 }
 
 function closePanel() {
+  const hadFocusInside = $("panel").contains(document.activeElement);
   stopPlayback();
   audio.removeAttribute("src");
   audio.load();
@@ -293,6 +822,7 @@ function closePanel() {
   $("panel").hidden = true;
   $("main").classList.remove("has-panel");
   markEditingRow();
+  if (hadFocusInside) (rowEl(state.selected) || $("rows").firstElementChild)?.focus();
 }
 
 function updateFxState() {
@@ -301,12 +831,9 @@ function updateFxState() {
   const lossless = $("lossless").checked;
   $("fxGroup").disabled = lossless;
   const supported = canReencode(ed.info.codec);
-  $("saveHint").textContent = "";
-  if (!supported) {
-    $("saveHint").textContent = `Fades are not available for ${ed.info.codec} files. The cut is lossless.`;
-  } else {
-    $("saveHint").textContent = `Saved next to the original as \u201c${predictName(ed.track)}\u201d. The original stays as it is.`;
-  }
+  $("saveHint").textContent = supported
+    ? `Saved next to the original as \u201c${predictName(ed.track)}\u201d. The original stays as it is.`
+    : `Fades are not available for ${ed.info.codec} files. The cut is lossless.`;
   const noop = ed.start <= 0.0005 && ed.end >= ed.info.duration - 0.0005 &&
     (lossless || (num($("fadeIn")) === 0 && num($("fadeOut")) === 0));
   $("saveBtn").disabled = noop;
@@ -328,16 +855,8 @@ function predictName(track) {
   return `${base} (edited)${ext}`;
 }
 
-const num = (input) => {
-  const v = Number(input.value);
-  return isFinite(v) && v > 0 ? v : 0;
-};
-
-// ---------------------------------------------------------------------------
-// Start / end handling
-// ---------------------------------------------------------------------------
+// --- start / end ---
 const MIN_LEN = 0.1;
-
 function setStart(t) {
   const ed = state.editing;
   ed.start = clamp(t, 0, ed.end - MIN_LEN);
@@ -369,21 +888,14 @@ function syncInputs() {
 function bindTimeInput(input, apply) {
   const commit = () => {
     const t = parseTime(input.value);
-    if (t === null) {
-      input.classList.add("bad");
-      return;
-    }
+    if (t === null) return input.classList.add("bad");
     apply(t);
   };
   input.addEventListener("change", commit);
-  input.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") commit();
-  });
+  input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") commit(); });
 }
 
-// ---------------------------------------------------------------------------
-// Waveform
-// ---------------------------------------------------------------------------
+// --- waveform ---
 const BINS = 1600;
 const MAX_DECODE_BYTES = 90 * 1024 * 1024;
 
@@ -411,7 +923,7 @@ async function loadWaveform(track, token) {
       for (let b = 0; b < BINS; b++) {
         const from = Math.floor(b * per);
         const to = Math.min(buf.length, Math.floor((b + 1) * per));
-        const step = Math.max(1, Math.floor((to - from) / 200)); // sample a subset of each bin
+        const step = Math.max(1, Math.floor((to - from) / 200));
         let m = 0;
         for (let i = from; i < to; i += step) {
           const v = Math.abs(ch[i]);
@@ -426,7 +938,7 @@ async function loadWaveform(track, token) {
     state.editing.peaks = peaks;
     note.hidden = true;
     drawWave();
-  } catch (e) {
+  } catch {
     if (state.editing?.loadToken !== token) return;
     note.textContent = "No waveform for this file. You can still set the cut with the time boxes and the playhead buttons.";
   } finally {
@@ -436,31 +948,26 @@ async function loadWaveform(track, token) {
 
 const canvas = $("wave");
 const g2d = canvas.getContext("2d");
-
-function cssVar(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /**
- * Gain applied by the fades at progress x (0..1). These three formulas were checked against
- * ffmpeg's afade output (within 0.003). ffmpeg's "log" and "exp" curves are deliberately not
- * offered: they stay near full volume or mute almost immediately, so they are poor fades.
+ * Gain applied by a fade at progress x (0..1). These formulas were checked against ffmpeg's
+ * afade output (within 0.003). ffmpeg's "log" and "exp" curves are not offered: they stay near
+ * full volume or mute almost immediately, so they make poor fades.
  */
 function curveGain(kind, x) {
   x = clamp(x, 0, 1);
   switch (kind) {
     case "tri": return x;
     case "hsin": return (1 - Math.cos(Math.PI * x)) / 2;
-    default: return Math.sin((x * Math.PI) / 2); // qsin
+    default: return Math.sin((x * Math.PI) / 2);
   }
 }
 function gainAt(t) {
   const ed = state.editing;
-  if (!ed?.info) return 1;
-  if ($("lossless").checked) return 1;
+  if (!ed?.info || $("lossless").checked) return 1;
   const curve = $("curve").value;
-  const fin = num($("fadeIn"));
-  const fout = num($("fadeOut"));
+  const fin = num($("fadeIn")), fout = num($("fadeOut"));
   let g = 1;
   if (fin > 0 && t < ed.start + fin) g *= curveGain(curve, (t - ed.start) / fin);
   if (fout > 0 && t > ed.end - fout) g *= curveGain(curve, (ed.end - t) / fout);
@@ -502,7 +1009,6 @@ function drawWave() {
     g2d.fillRect(x, mid - half, barW, half * 2);
   }
 
-  // handles
   const handle = (t) => {
     const x = Math.round(xOf(t));
     g2d.fillStyle = colCut;
@@ -513,7 +1019,6 @@ function drawWave() {
   handle(ed.start);
   handle(ed.end);
 
-  // playhead
   const ph = audio.currentTime || 0;
   if (ph > 0) {
     g2d.fillStyle = colAcc;
@@ -522,7 +1027,6 @@ function drawWave() {
   $("tCur").textContent = fmtTime(ph);
 }
 
-// dragging handles / seeking
 let drag = null;
 function pointerTime(ev) {
   const r = canvas.getBoundingClientRect();
@@ -541,68 +1045,47 @@ canvas.addEventListener("pointerdown", (ev) => {
   if (!state.editing?.info) return;
   const which = nearHandle(ev);
   canvas.setPointerCapture(ev.pointerId);
-  if (which) {
-    drag = which;
-  } else {
+  if (which) drag = which;
+  else {
     audio.currentTime = pointerTime(ev);
     drawWave();
   }
 });
 canvas.addEventListener("pointermove", (ev) => {
   if (!state.editing?.info) return;
-  if (drag) {
-    const t = pointerTime(ev);
-    if (drag === "start") setStart(t);
-    else setEnd(t);
-  } else {
-    canvas.style.cursor = nearHandle(ev) ? "ew-resize" : "pointer";
-  }
+  if (drag) (drag === "start" ? setStart : setEnd)(pointerTime(ev));
+  else canvas.style.cursor = nearHandle(ev) ? "ew-resize" : "pointer";
 });
 const endDrag = () => { drag = null; };
 canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
 new ResizeObserver(() => drawWave()).observe(canvas);
 
-// ---------------------------------------------------------------------------
-// Playback
-// ---------------------------------------------------------------------------
+// --- playback ---
 function tick() {
   const ed = state.editing;
   if (ed?.info) {
     if (previewing) {
       const t = audio.currentTime;
-      if (t >= previewing.end - 0.005) {
-        audio.pause();
-      } else {
-        audio.volume = clamp(gainAt(t), 0, 1);
-      }
+      if (t >= previewing.end - 0.005) audio.pause();
+      else audio.volume = clamp(gainAt(t), 0, 1);
     }
     drawWave();
   }
-  if (!audio.paused) rafId = requestAnimationFrame(tick);
-  else rafId = 0;
+  rafId = audio.paused ? 0 : requestAnimationFrame(tick);
 }
+const startTicking = () => { if (!rafId) rafId = requestAnimationFrame(tick); };
 
-function startTicking() {
-  if (!rafId) rafId = requestAnimationFrame(tick);
-}
-
-audio.addEventListener("play", () => {
-  $("playBtn").textContent = "Pause";
-  startTicking();
-});
+audio.addEventListener("play", () => { setPlayLabel(true); startTicking(); });
 audio.addEventListener("pause", () => {
-  $("playBtn").textContent = "Play";
+  setPlayLabel(false);
   if (previewing) {
     previewing = null;
     audio.volume = 1;
   }
   drawWave();
 });
-audio.addEventListener("ended", () => {
-  previewing = null;
-  audio.volume = 1;
-});
+audio.addEventListener("ended", () => { previewing = null; audio.volume = 1; });
 audio.addEventListener("seeked", drawWave);
 audio.addEventListener("error", () => {
   if (state.editing && audio.getAttribute("src")) {
@@ -615,37 +1098,29 @@ function stopPlayback() {
   audio.volume = 1;
   if (!audio.paused) audio.pause();
 }
-
 function playFrom(start, end) {
   audio.volume = 1;
   previewing = end == null ? null : { start, end };
   audio.currentTime = start;
   audio.play().catch((e) => setStatus(`Could not play: ${e}`));
 }
-
-$("playBtn").addEventListener("click", () => {
+function togglePlay() {
   if (audio.paused) {
     previewing = null;
     audio.volume = 1;
     audio.play().catch((e) => setStatus(`Could not play: ${e}`));
-  } else {
-    audio.pause();
-  }
-});
-$("previewBtn").addEventListener("click", () => {
-  const ed = state.editing;
-  playFrom(ed.start, ed.end);
-});
+  } else audio.pause();
+}
+$("playBtn").addEventListener("click", togglePlay);
+$("previewBtn").addEventListener("click", () => playFrom(state.editing.start, state.editing.end));
 $("previewEndBtn").addEventListener("click", () => {
   const ed = state.editing;
-  const tail = Math.max(num($("fadeOut")), 0) + 3;
+  const tail = num($("fadeOut")) + 3;
   playFrom(Math.max(ed.start, ed.end - tail), ed.end);
 });
 
-// ---------------------------------------------------------------------------
-// Saving
-// ---------------------------------------------------------------------------
-function showResult({ ok, error, warning, name, output }) {
+// --- saving the edited copy ---
+function showResult({ error, warning, name, output }) {
   const box = $("result");
   box.className = "result " + (error ? "err" : "ok");
   box.replaceChildren();
@@ -655,16 +1130,12 @@ function showResult({ ok, error, warning, name, output }) {
     box.append(h("p", {}, h("span", { class: "ok-title" }, "Saved. "), `Your edited copy is \u201c${name}\u201d.`));
     if (warning) box.append(h("p", { class: "warn" }, warning));
     box.append(
-      h(
-        "div",
-        { class: "actions" },
-        h("button", { class: "btn small", type: "button", onclick: () => invoke("reveal_in_folder", { path: output }).catch((e) => setStatus(String(e))) }, "Show in folder"),
-        h("button", { class: "btn small", type: "button", onclick: () => {
-          const t = state.tracks.find((x) => x.path === output);
-          if (t) openEditor(t);
-        } }, "Edit this copy")
+      h("div", { class: "actions" },
+        h("button", { class: "btn small", type: "button", "data-key": "d", "data-tip": "Show in folder", onclick: () => invoke("reveal_in_folder", { path: output }).catch((e) => setStatus(String(e))) }, "Show in fol", h("u", {}, "d"), "er"),
+        h("button", { class: "btn small", type: "button", "data-key": "y", "data-tip": "Edit this copy", onclick: () => { const t = trackByPath(output); if (t) openEditor(t); } }, "Edit this cop", h("u", {}, "y"))
       )
     );
+    annotateKeys(box);
   }
   box.hidden = false;
   box.scrollIntoView({ block: "nearest" });
@@ -680,7 +1151,7 @@ $("saveBtn").addEventListener("click", async () => {
   $("result").hidden = true;
   const lossless = $("lossless").checked;
   const request = {
-    path: ed.track.path,
+    path: ed.path,
     start: ed.start,
     end: ed.end,
     fadeIn: lossless ? 0 : num($("fadeIn")),
@@ -690,64 +1161,123 @@ $("saveBtn").addEventListener("click", async () => {
   };
   try {
     const res = await invoke("cut_audio", { request });
-    state.tracks = await invoke("list_audio", { dir: state.dir, recursive: $("recursive").checked });
-    renderList(res.output);
+    await refreshList(res.output);
     showResult({ name: res.fileName, output: res.output, warning: res.warning });
     setStatus(`Saved ${res.fileName}`);
   } catch (e) {
     showResult({ error: String(e) });
   } finally {
-    btn.textContent = "Save edited copy";
+    btn.replaceChildren("Sa", h("u", {}, "v"), "e edited copy");
     updateFxState();
   }
+});
+$("editTagsBtn").addEventListener("click", () => {
+  const t = state.editing && trackByPath(state.editing.path);
+  if (t) openTagEditor(t);
 });
 
 // ---------------------------------------------------------------------------
 // Wiring
 // ---------------------------------------------------------------------------
-$("openBtn").addEventListener("click", chooseFolder);
+$("menuBtn").addEventListener("click", openAppMenu);
 $("emptyOpenBtn").addEventListener("click", chooseFolder);
 $("closePanel").addEventListener("click", closePanel);
-$("recursive").addEventListener("change", () => state.dir && loadFolder(state.dir, { keepPanel: true }));
+$("recursive").addEventListener("change", () => {
+  settings.includeSubfolders = $("recursive").checked;
+  persist();
+  if (state.dir) loadFolder(state.dir, { keepPanel: true });
+});
 $("filter").addEventListener("input", (ev) => {
   state.filter = ev.target.value;
   renderList();
+});
+$("filter").addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && $("filter").value) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    $("filter").value = "";
+    state.filter = "";
+    renderList();
+  }
 });
 for (const th of document.querySelectorAll("th[data-sort]")) {
   th.querySelector("button").addEventListener("click", () => {
     const key = th.dataset.sort;
     state.sort = { key, dir: state.sort.key === key ? -state.sort.dir : 1 };
+    settings.sortKey = state.sort.key;
+    settings.sortDir = state.sort.dir;
+    persist();
     renderList();
   });
 }
 
-bindTimeInput($("startInput"), (t) => setStart(t));
-bindTimeInput($("endInput"), (t) => setEnd(t));
+bindTimeInput($("startInput"), setStart);
+bindTimeInput($("endInput"), setEnd);
 $("startHere").addEventListener("click", () => setStart(audio.currentTime));
 $("endHere").addEventListener("click", () => setEnd(audio.currentTime));
 for (const id of ["fadeIn", "fadeOut", "curve", "lossless"]) {
   $(id).addEventListener("input", updateFxState);
   $(id).addEventListener("change", updateFxState);
 }
+// remember the fade the user likes for next time
+for (const [id, key] of [["fadeIn", "fadeIn"], ["fadeOut", "fadeOut"]]) {
+  $(id).addEventListener("change", () => {
+    if (state.editing?.info && canReencode(state.editing.info.codec)) {
+      settings[key] = num($(id));
+      persist();
+    }
+  });
+}
+$("curve").addEventListener("change", () => { settings.curve = $("curve").value; persist(); });
+
+const focusFilter = () => {
+  if ($("filter").disabled) return;
+  $("filter").focus();
+  $("filter").select();
+};
 
 document.addEventListener("keydown", (ev) => {
-  const tag = ev.target.tagName;
-  if (ev.key === "Escape" && state.editing) closePanel();
-  if (ev.key === " " && state.editing?.info && tag !== "INPUT" && tag !== "SELECT" && tag !== "BUTTON") {
+  if (isMenuOpen() || openDialogEl()) return;
+  const k = ev.key;
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey) {
+    const low = k.toLowerCase();
+    if (low === "o") { ev.preventDefault(); return ev.shiftKey ? openSourceDialog() : void chooseFolder(); }
+    if (low === "f") { ev.preventDefault(); return focusFilter(); }
+    if (low === "s" && state.editing?.info) { ev.preventDefault(); return $("saveBtn").click(); }
+    return;
+  }
+  if (k === "F1") { ev.preventDefault(); return openHelp(); }
+  if (k === "Escape" && state.editing && !isTextEntry(ev.target)) { ev.preventDefault(); return closePanel(); }
+  if (k === " " && state.editing?.info && !isTextEntry(ev.target) && !["SELECT", "BUTTON", "INPUT"].includes(ev.target.tagName)) {
     ev.preventDefault();
-    $("playBtn").click();
+    togglePlay();
   }
 });
 
-// Stop the browser's own context menu everywhere in the app (right-click on a song opens the editor).
+// The browser's own context menu is never useful here; right-click on a song opens our menu instead.
 document.addEventListener("contextmenu", (ev) => ev.preventDefault());
+
+installAccessKeys({ getScope: () => openDialogEl() || $("app") });
+annotateKeys(document);
 
 (async function init() {
   try {
-    const v = await invoke("check_ffmpeg");
-    setStatus(v);
+    setStatus(await invoke("check_ffmpeg"));
   } catch (e) {
     showBanner(String(e));
     setStatus("ffmpeg not found");
+  }
+  try {
+    settings = { ...settings, ...(await invoke("get_settings")) };
+  } catch (e) {
+    setStatus(`Could not read your settings, using defaults: ${e}`);
+  }
+  state.sort = { key: settings.sortKey, dir: settings.sortDir };
+  $("recursive").checked = settings.includeSubfolders;
+  setPlayLabel(false);
+  if (settings.sourceFolder) {
+    if (!(await loadFolder(settings.sourceFolder))) {
+      showBanner(`Your music folder \u201c${settings.sourceFolder}\u201d could not be opened. Check that it still exists, or choose another one from the menu.`);
+    }
   }
 })();

@@ -1,6 +1,10 @@
 mod audio;
+mod meta;
+mod settings;
 
 use audio::{CutRequest, CutResult, ProbeInfo, TrackEntry};
+use meta::{TagEdit, TrackMeta};
+use settings::Settings;
 use std::path::PathBuf;
 use tauri::Manager;
 
@@ -45,6 +49,56 @@ async fn cut_audio(request: CutRequest) -> Result<CutResult, String> {
     blocking(move || audio::cut(&request)).await
 }
 
+/// Tags, duration and a small cover thumbnail for a batch of files.
+/// The page asks for batches so the list can appear first and fill in as this completes.
+#[tauri::command]
+async fn read_meta(paths: Vec<String>) -> Result<Vec<TrackMeta>, String> {
+    blocking(move || Ok(meta::read_many(&paths, true))).await
+}
+
+#[tauri::command]
+async fn write_tags(edit: TagEdit) -> Result<TrackMeta, String> {
+    blocking(move || meta::write_tags(&edit)).await
+}
+
+/// Small preview of a picture file chosen as a new cover.
+#[tauri::command]
+async fn preview_cover(path: String) -> Result<String, String> {
+    blocking(move || meta::cover_preview(&PathBuf::from(path))).await
+}
+
+/// Moves a song to the Recycle Bin.
+#[tauri::command]
+async fn delete_file(path: String) -> Result<(), String> {
+    blocking(move || meta::delete_to_trash(&PathBuf::from(path))).await
+}
+
+fn settings_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    // Windows: %APPDATA%\com.musictrimmer.app\settings.json
+    app.path()
+        .app_config_dir()
+        .map(|d| d.join("settings.json"))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_settings(app: tauri::AppHandle) -> Result<Settings, String> {
+    let file = settings_file(&app)?;
+    blocking(move || Ok(settings::load(&file))).await
+}
+
+#[tauri::command]
+async fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
+    let file = settings_file(&app)?;
+    blocking(move || settings::save(&file, &settings)).await
+}
+
+/// Where settings.json lives (shown in the menu).
+#[tauri::command]
+fn settings_path(app: tauri::AppHandle) -> Result<String, String> {
+    settings_file(&app).map(|p| p.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 fn reveal_in_folder(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -86,6 +140,13 @@ pub fn run() {
             list_audio,
             probe_audio,
             cut_audio,
+            read_meta,
+            write_tags,
+            preview_cover,
+            delete_file,
+            get_settings,
+            save_settings,
+            settings_path,
             reveal_in_folder
         ])
         .run(tauri::generate_context!())

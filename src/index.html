@@ -7,15 +7,17 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="app">
+<div class="app" id="app">
 
   <header class="bar">
-    <button id="openBtn" class="btn primary" type="button">Open folder</button>
-    <div id="dirLabel" class="dir">No folder open</div>
+    <button id="menuBtn" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" data-key="m" data-tip="Menu"><u>M</u>enu</button>
+    <label class="field-label" for="filter"><u>F</u>ilter</label>
+    <input id="filter" class="search" type="search" placeholder="Name, title, artist or album" data-key="f" data-tip="Filter songs" disabled>
     <label class="check">
-      <input type="checkbox" id="recursive"> Include subfolders
+      <input type="checkbox" id="recursive" data-key="u" data-tip="Include subfolders">
+      <span>Include s<u>u</u>bfolders</span>
     </label>
-    <input id="filter" class="search" type="search" placeholder="Filter by name" aria-label="Filter songs" disabled>
+    <div id="dirLabel" class="dir">No folder open</div>
   </header>
 
   <div id="banner" class="banner" role="alert" hidden></div>
@@ -24,34 +26,43 @@
 
     <section class="library" aria-label="Songs">
       <div id="empty" class="empty">
-        <h1>Pick a folder to start</h1>
-        <p>Open a folder with your music. Right-click a song (or double-click it) to trim it and add a fade. Your original file is never changed.</p>
+        <h1 id="emptyTitle">Pick a folder to start</h1>
+        <p id="emptyText">Open a folder with your music. Right-click a song to edit its tags, trim it, add a fade or delete it. Trimming never changes your original file.</p>
         <button id="emptyOpenBtn" class="btn primary" type="button">Open folder</button>
       </div>
-      <table id="table" class="table" hidden>
+
+      <table id="table" class="table" role="grid" aria-label="Songs" hidden>
         <thead>
           <tr>
-            <th scope="col" data-sort="name" class="col-name" aria-sort="ascending"><button type="button">Name</button></th>
-            <th scope="col" data-sort="ext" class="col-type"><button type="button">Type</button></th>
-            <th scope="col" data-sort="size" class="col-size num"><button type="button">Size</button></th>
-            <th scope="col" data-sort="modified" class="col-modified"><button type="button">Modified</button></th>
+            <th scope="col" class="col-cover"><span class="sr-only">Cover</span></th>
+            <th scope="col" data-sort="name" class="col-name"><button type="button" data-key="1" data-tip="Sort by file name">File name</button></th>
+            <th scope="col" data-sort="title" class="col-title"><button type="button" data-key="2" data-tip="Sort by title">Title</button></th>
+            <th scope="col" data-sort="artist" class="col-artist"><button type="button" data-key="3" data-tip="Sort by artist">Artist</button></th>
+            <th scope="col" data-sort="album" class="col-album"><button type="button" data-key="4" data-tip="Sort by album">Album</button></th>
+            <th scope="col" data-sort="duration" class="col-time num"><button type="button" data-key="5" data-tip="Sort by time">Time</button></th>
+            <th scope="col" data-sort="track" class="col-track num"><button type="button" data-key="6" data-tip="Sort by track">Track</button></th>
+            <th scope="col" data-sort="ext" class="col-type"><button type="button" data-key="7" data-tip="Sort by type">Type</button></th>
+            <th scope="col" data-sort="size" class="col-size num"><button type="button" data-key="8" data-tip="Sort by size">Size</button></th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
       </table>
     </section>
 
-    <aside id="panel" class="panel" aria-label="Edit song" hidden>
+    <aside id="panel" class="panel" aria-label="Trim and fade" hidden>
       <header class="panel-head">
         <div class="panel-title">
           <h2 id="pName"></h2>
           <p id="pMeta" class="meta"></p>
         </div>
-        <button id="closePanel" class="icon-btn" type="button" aria-label="Close editor">&#x2715;</button>
+        <button id="closePanel" class="icon-btn" type="button" aria-label="Close editor" data-key="x">&#x2715;</button>
       </header>
 
       <div class="panel-body">
-        <dl id="pTags" class="tags"></dl>
+        <div class="tags-row">
+          <dl id="pTags" class="tags"></dl>
+          <button id="editTagsBtn" class="btn small" type="button" data-key="t" data-tip="Edit tags">Edit <u>t</u>ags&hellip;</button>
+        </div>
 
         <div class="wave-wrap">
           <canvas id="wave" role="img" aria-label="Waveform. Drag the pink handles to choose where the song starts and ends."></canvas>
@@ -63,21 +74,21 @@
         </div>
 
         <div class="transport">
-          <button id="playBtn" class="btn" type="button">Play</button>
-          <button id="previewBtn" class="btn" type="button">Preview cut</button>
-          <button id="previewEndBtn" class="btn" type="button">Preview ending</button>
+          <button id="playBtn" class="btn" type="button" data-key="p" data-tip="Play or pause"><u>P</u>lay</button>
+          <button id="previewBtn" class="btn" type="button" data-key="c" data-tip="Preview cut">Preview <u>c</u>ut</button>
+          <button id="previewEndBtn" class="btn" type="button" data-key="e" data-tip="Preview ending">Preview <u>e</u>nding</button>
         </div>
 
         <fieldset class="group">
           <legend>Keep this part</legend>
           <div class="trim-grid">
-            <label for="startInput">Start</label>
-            <input id="startInput" class="time-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false">
-            <button id="startHere" class="btn small" type="button">Use playhead</button>
+            <label for="startInput"><u>S</u>tart</label>
+            <input id="startInput" class="time-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-key="s" data-tip="Start time">
+            <button id="startHere" class="btn small" type="button" data-bare="[" data-tip="Set start at the playhead">Use playhead</button>
 
-            <label for="endInput">End</label>
-            <input id="endInput" class="time-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false">
-            <button id="endHere" class="btn small" type="button">Use playhead</button>
+            <label for="endInput">E<u>n</u>d</label>
+            <input id="endInput" class="time-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-key="n" data-tip="End time">
+            <button id="endHere" class="btn small" type="button" data-bare="]" data-tip="Set end at the playhead">Use playhead</button>
           </div>
           <p id="lengthNote" class="note"></p>
         </fieldset>
@@ -85,12 +96,12 @@
         <fieldset class="group" id="fxGroup">
           <legend>Fades</legend>
           <div class="fx-grid">
-            <label for="fadeIn">Fade in (seconds)</label>
-            <input id="fadeIn" class="num-input" type="number" min="0" step="0.5" value="0">
-            <label for="fadeOut">Fade out (seconds)</label>
-            <input id="fadeOut" class="num-input" type="number" min="0" step="0.5" value="2">
-            <label for="curve">Shape</label>
-            <select id="curve">
+            <label for="fadeIn">Fade <u>i</u>n (seconds)</label>
+            <input id="fadeIn" class="num-input" type="number" min="0" step="0.5" value="0" data-key="i" data-tip="Fade in seconds">
+            <label for="fadeOut">Fade <u>o</u>ut (seconds)</label>
+            <input id="fadeOut" class="num-input" type="number" min="0" step="0.5" value="2" data-key="o" data-tip="Fade out seconds">
+            <label for="curve">S<u>h</u>ape</label>
+            <select id="curve" data-key="h" data-tip="Fade shape">
               <option value="qsin">Smooth (natural)</option>
               <option value="tri">Straight line</option>
               <option value="hsin">Soft start and end</option>
@@ -99,14 +110,14 @@
         </fieldset>
 
         <label class="check lossless">
-          <input type="checkbox" id="lossless">
-          <span>Lossless cut: keep the original sound quality, no fades. Fast, but cuts snap to the nearest audio frame.</span>
+          <input type="checkbox" id="lossless" data-key="l" data-tip="Lossless cut">
+          <span><u>L</u>ossless cut: keep the original sound quality, no fades. Fast, but cuts snap to the nearest audio frame.</span>
         </label>
 
         <div id="result" class="result" role="status" hidden></div>
 
         <div class="save-row">
-          <button id="saveBtn" class="btn primary big" type="button">Save edited copy</button>
+          <button id="saveBtn" class="btn primary big" type="button" data-key="v" data-tip="Save edited copy">Sa<u>v</u>e edited copy</button>
           <p id="saveHint" class="note"></p>
         </div>
 
@@ -115,9 +126,114 @@
 
   </main>
 
-  <footer class="status" id="status">Ready</footer>
+  <footer class="status" id="status" role="status" aria-live="polite">Ready</footer>
   <audio id="audio" preload="auto"></audio>
 </div>
-<script src="main.js"></script>
+
+<!-- ============ Edit tags ============ -->
+<dialog id="tagsDlg" class="dlg wide" aria-labelledby="tagsTitle">
+  <form id="tagsForm" novalidate>
+    <header class="dlg-head">
+      <h2 id="tagsTitle">Edit tags</h2>
+      <p id="tagsFile" class="meta"></p>
+    </header>
+    <div class="dlg-body tags-layout">
+      <div class="cover-col">
+        <div id="tagCover" class="cover-big" aria-hidden="true"></div>
+        <p id="tagCoverNote" class="note"></p>
+        <div class="cover-btns">
+          <button id="coverChange" class="btn small" type="button" data-key="h" data-tip="Change cover">C<u>h</u>ange cover&hellip;</button>
+          <button id="coverRemove" class="btn small" type="button" data-key="v" data-tip="Remove cover">Remo<u>v</u>e cover</button>
+        </div>
+      </div>
+      <div class="tag-grid">
+        <label for="tTitle"><u>T</u>itle</label>
+        <input id="tTitle" type="text" autocomplete="off" data-key="t" data-tip="Title">
+
+        <label for="tArtist"><u>A</u>rtist</label>
+        <input id="tArtist" type="text" autocomplete="off" data-key="a" data-tip="Artist">
+
+        <label for="tAlbumArtist">Album a<u>r</u>tist</label>
+        <input id="tAlbumArtist" type="text" autocomplete="off" data-key="r" data-tip="Album artist">
+
+        <label for="tAlbum">Al<u>b</u>um</label>
+        <input id="tAlbum" type="text" autocomplete="off" data-key="b" data-tip="Album">
+
+        <label for="tYear"><u>Y</u>ear</label>
+        <input id="tYear" class="short" type="number" min="1" max="9999" step="1" data-key="y" data-tip="Year">
+
+        <label for="tTrack">Trac<u>k</u></label>
+        <div class="pair">
+          <input id="tTrack" class="short" type="number" min="0" step="1" data-key="k" data-tip="Track number">
+          <label for="tTrackTotal" class="inline"><u>o</u>f</label>
+          <input id="tTrackTotal" class="short" type="number" min="0" step="1" data-key="o" data-tip="Track total">
+        </div>
+
+        <label for="tDisc"><u>D</u>isc</label>
+        <div class="pair">
+          <input id="tDisc" class="short" type="number" min="0" step="1" data-key="d" data-tip="Disc number">
+          <label for="tDiscTotal" class="inline">o<u>f</u></label>
+          <input id="tDiscTotal" class="short" type="number" min="0" step="1" data-key="f" data-tip="Disc total">
+        </div>
+
+        <label for="tGenre"><u>G</u>enre</label>
+        <input id="tGenre" type="text" autocomplete="off" data-key="g" data-tip="Genre">
+
+        <label for="tComment">Co<u>m</u>ment</label>
+        <input id="tComment" type="text" autocomplete="off" data-key="m" data-tip="Comment">
+      </div>
+    </div>
+    <p id="tagsError" class="form-error" role="alert" hidden></p>
+    <footer class="dlg-actions">
+      <button id="tagsSave" class="btn primary" type="submit" data-key="s" data-tip="Save tags"><u>S</u>ave tags</button>
+      <button id="tagsCancel" class="btn" type="button" data-key="c" data-tip="Cancel"><u>C</u>ancel</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ============ Delete ============ -->
+<dialog id="confirmDlg" class="dlg" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+  <form id="confirmForm" method="dialog">
+    <header class="dlg-head"><h2 id="confirmTitle">Delete this song?</h2></header>
+    <div class="dlg-body">
+      <p id="confirmName" class="strong"></p>
+      <p id="confirmText">The song moves to the Recycle Bin. You can restore it from there.</p>
+      <p id="confirmError" class="form-error" role="alert" hidden></p>
+    </div>
+    <footer class="dlg-actions">
+      <button id="confirmOk" class="btn danger" type="button" data-key="d" data-tip="Delete"><u>D</u>elete</button>
+      <button id="confirmCancel" class="btn" type="button" data-key="c" data-tip="Cancel" autofocus><u>C</u>ancel</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ============ Change source ============ -->
+<dialog id="sourceDlg" class="dlg" aria-labelledby="sourceTitle">
+  <form method="dialog">
+    <header class="dlg-head"><h2 id="sourceTitle">Change source</h2></header>
+    <div class="dlg-body">
+      <p class="note first">Pick a folder you opened before. The app remembers your choice and opens it next time.</p>
+      <ul id="sourceList" class="source-list"></ul>
+      <p id="sourceEmpty" class="note" hidden>No folders yet. Use Browse to choose one.</p>
+    </div>
+    <footer class="dlg-actions">
+      <button id="sourceBrowse" class="btn primary" type="button" data-key="b" data-tip="Browse for a folder"><u>B</u>rowse&hellip;</button>
+      <button id="sourceClose" class="btn" type="button" data-key="c" data-tip="Close"><u>C</u>lose</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ============ Keyboard help ============ -->
+<dialog id="helpDlg" class="dlg wide" aria-labelledby="helpTitle">
+  <form method="dialog">
+    <header class="dlg-head"><h2 id="helpTitle">Keyboard shortcuts</h2></header>
+    <div class="dlg-body help-body" id="helpBody"></div>
+    <footer class="dlg-actions">
+      <button id="helpClose" class="btn" type="button" data-key="c" data-tip="Close" autofocus><u>C</u>lose</button>
+    </footer>
+  </form>
+</dialog>
+
+<script type="module" src="main.js"></script>
 </body>
 </html>

@@ -66,7 +66,7 @@ pub struct TrackEntry {
     pub modified: u64,
 }
 
-fn ext_of(p: &Path) -> Option<String> {
+pub fn ext_of(p: &Path) -> Option<String> {
     p.extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_lowercase())
@@ -307,7 +307,7 @@ pub enum CoverMode {
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn base64(data: &[u8]) -> String {
+pub fn base64(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let b1 = *chunk.get(1).unwrap_or(&0) as u32;
