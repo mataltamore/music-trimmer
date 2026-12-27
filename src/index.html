@@ -44,9 +44,16 @@
               <tr>
                 <th scope="col" class="col-cover"><span class="sr-only">Cover</span></th>
                 <th scope="col" data-sort="name" class="col-name">
-                  <button type="button" class="sort-head" data-key="1" data-tip="Sort by file name">
-                    File name
-                  </button>
+                  <div class="th-inner">
+                    <button
+                      type="button"
+                      class="sort-head"
+                      data-key="1"
+                      data-tip="Sort by file name"
+                    >
+                      <span class="col-label">File name</span>
+                    </button>
+                  </div>
                 </th>
                 <th scope="col" data-sort="title" class="col-title col-tag">
                   <div class="th-inner">
@@ -154,9 +161,11 @@
                   </div>
                 </th>
                 <th scope="col" data-sort="ext" class="col-type">
-                  <button type="button" class="sort-head" data-key="7" data-tip="Sort by type">
-                    Type
-                  </button>
+                  <div class="th-inner">
+                    <button type="button" class="sort-head" data-key="7" data-tip="Sort by type">
+                      <span class="col-label">Type</span>
+                    </button>
+                  </div>
                 </th>
                 <th scope="col" data-sort="size" class="col-size col-tag num">
                   <div class="th-inner">
@@ -241,8 +250,14 @@
                 >
                   <u>P</u>lay
                 </button>
-                <button id="startBtn" class="btn" type="button" data-key="b" data-tip="Go to 0:00">
-                  <u>B</u>ack to start
+                <button
+                  id="previewEndBtn"
+                  class="btn"
+                  type="button"
+                  data-key="e"
+                  data-tip="Preview only the ending"
+                >
+                  Preview only <u>e</u>nding
                 </button>
                 <button
                   id="previewBtn"
@@ -253,14 +268,8 @@
                 >
                   Preview full <u>c</u>ut
                 </button>
-                <button
-                  id="previewEndBtn"
-                  class="btn"
-                  type="button"
-                  data-key="e"
-                  data-tip="Preview only the ending"
-                >
-                  Preview only <u>e</u>nding
+                <button id="startBtn" class="btn" type="button" data-key="b" data-tip="Go to 0:00">
+                  <u>B</u>ack to start
                 </button>
               </div>
             </div>

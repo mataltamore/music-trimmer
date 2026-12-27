@@ -275,7 +275,7 @@ u {
 /* docked under the songs: the waveform gets the whole width */
 .main.has-panel.dock-bottom {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(110px, 1fr) clamp(250px, 50vh, 580px);
+  grid-template-rows: minmax(110px, 1fr) clamp(320px, 68vh, 660px);
 }
 
 .library {
@@ -318,53 +318,48 @@ u {
   padding: 0;
   font-weight: 500;
 }
+/* every column header has the same shape: [fold icon and name] ........ [sort icon] */
+:root {
+  --ic-fold: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><path d='M2 4.5l3.5 3.5L2 11.5M14 4.5L10.5 8l3.5 3.5M8 2v12'/></svg>");
+  --ic-unfold: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><path d='M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M8 2v12'/></svg>");
+  --ic-sort: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><path d='M4.5 6.5L8 3l3.5 3.5M4.5 9.5L8 13l3.5-3.5'/></svg>");
+  --ic-asc: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><path d='M8 13V3M4 7l4-4 4 4'/></svg>");
+  --ic-desc: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><path d='M8 3v10M4 9l4 4 4-4'/></svg>");
+}
 .table th button {
   font: inherit;
   color: var(--muted);
   background: none;
   border: 0;
-  padding: 3px 8px;
+  padding: 0;
   cursor: pointer;
 }
 .table th button:hover {
   color: var(--ink);
 }
-.sort-head {
-  width: 100%;
-  text-align: inherit;
-}
-.table th[aria-sort="ascending"] .sort-head::after {
-  content: " \2191";
-}
-.table th[aria-sort="descending"] .sort-head::after {
-  content: " \2193";
-}
-
-/* tag columns: the name folds the column, the small arrow button sorts */
 .th-inner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 2px;
+  height: 28px;
+  padding: 0 4px 0 6px;
   min-width: 0;
 }
-.col-toggle {
+.col-toggle,
+.sort-head {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex: 1;
   min-width: 0;
+  height: 100%;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
 }
-.col-toggle::before {
-  content: "\25BE";
-  flex: none;
-  font-size: 17px;
-  line-height: 1;
-}
-.col-toggle[aria-expanded="false"]::before {
-  content: "\25B8";
+.sort-head {
+  justify-content: space-between;
+  padding-right: 6px !important;
 }
 .col-label {
   overflow: hidden;
@@ -372,30 +367,47 @@ u {
 }
 .sort-btn {
   flex: none;
-  min-width: 30px;
-  padding: 0 6px !important;
-  font-size: 18px !important;
-  line-height: 1.1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 24px;
+  border-radius: 4px !important;
 }
-.sort-btn::before {
-  content: "\21C5";
-  opacity: 0.55;
+.sort-btn:hover {
+  background: var(--accent-soft) !important;
 }
-.table th[aria-sort="ascending"] .sort-btn::before {
-  content: "\2191";
-  opacity: 1;
+/* the icons are drawn with a mask, so they take the text colour */
+.col-toggle::before,
+.sort-btn::before,
+.sort-head::after {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+.col-toggle {
+  --icon: var(--ic-fold);
+}
+.col-toggle[aria-expanded="false"] {
+  --icon: var(--ic-unfold);
+}
+.sort-btn,
+.sort-head {
+  --icon: var(--ic-sort);
+}
+.table th[aria-sort="ascending"] .sort-btn,
+.table th[aria-sort="ascending"] .sort-head {
+  --icon: var(--ic-asc);
   color: var(--accent);
 }
-.table th[aria-sort="descending"] .sort-btn::before {
-  content: "\2193";
-  opacity: 1;
+.table th[aria-sort="descending"] .sort-btn,
+.table th[aria-sort="descending"] .sort-head {
+  --icon: var(--ic-desc);
   color: var(--accent);
-}
-.table th.num .th-inner {
-  flex-direction: row-reverse;
-}
-.table th.num .col-toggle {
-  justify-content: flex-end;
 }
 
 .table th.is-collapsed {
@@ -403,11 +415,12 @@ u {
 }
 .table th.is-collapsed .th-inner {
   justify-content: center;
+  padding: 0;
 }
 .table th.is-collapsed .col-toggle {
   flex: none;
   justify-content: center;
-  padding: 3px 9px;
+  padding: 0 6px;
 }
 .table th.is-collapsed .col-label {
   position: absolute;
@@ -459,9 +472,6 @@ u {
 }
 .num {
   text-align: right !important;
-}
-.table th.num .sort-head {
-  text-align: right;
 }
 
 .table td {
@@ -626,13 +636,12 @@ u {
 .main.dock-bottom .p-row {
   grid-area: row;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
 }
 .main.dock-bottom .p-info {
   flex: 1 1 auto;
-  max-width: 560px;
 }
 .main.dock-bottom .transport {
   flex: none;
@@ -664,6 +673,7 @@ u {
   object-fit: cover;
 }
 .p-text {
+  align-self: start; /* its height is the height of its content: main.js makes the cover that tall */
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -917,7 +927,7 @@ select,
 }
 
 .status {
-  padding: 3px 12px;
+  padding: 3px 12px 8px;
   font-size: 12px;
   color: var(--muted);
   border-top: 1px solid var(--line);

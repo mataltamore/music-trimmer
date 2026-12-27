@@ -52,7 +52,7 @@ npm run build      # makes an installer in src-tauri\target\release\bundle
   The small arrow button next to the name **sorts** by that column. Time, Track and Size start collapsed; click their name to show them. Each sort button goes ascending, then descending, then back to no sorting (which means by file name). File name and Type sort when you click their name.
 - Rows are compact so more songs fit on screen.
 - In the panel, the cover is shown as a square on the left of the tags, with the **Edit tags** button under them.
-  The buttons Play, Back to start, Preview full cut and Preview only ending sit with the waveform.
+  The buttons Play, Preview only ending, Preview full cut and Back to start sit with the waveform.
   **Start and end** and **Fades** (with the lossless cut checkbox) are two folded sections; each shows a one-line summary
   while closed, and stays open or closed the way you leave it.
 - In every window the confirming button is on the right (Save tags, Delete, Browse) and Cancel or Close is on the left.

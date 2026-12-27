@@ -1581,6 +1581,16 @@ for (const btn of document.querySelectorAll(".col-toggle")) {
   });
 }
 
+// In the bottom layout the cover is a square as tall as the tags and the Edit tags button.
+const infoBox = document.querySelector(".p-info");
+function fitCover() {
+  const bottom = settings.panelDock === "bottom";
+  const hgt = Math.ceil($("pTags").parentElement.getBoundingClientRect().height);
+  if (bottom && hgt > 0) infoBox.style.setProperty("--cover", `${Math.max(56, hgt)}px`);
+  else infoBox.style.removeProperty("--cover");
+}
+new ResizeObserver(fitCover).observe($("pTags").parentElement);
+
 // --- where the song panel sits: at the right, or under the songs ---
 function applyDock() {
   const bottom = settings.panelDock === "bottom";
@@ -1590,6 +1600,7 @@ function applyDock() {
     ? "Dock the editor at the right"
     : "Dock the editor at the bottom";
   annotateKeys($("dockBtn").parentElement);
+  fitCover();
 }
 $("dockBtn").addEventListener("click", () => {
   settings.panelDock = settings.panelDock === "bottom" ? "right" : "bottom";
