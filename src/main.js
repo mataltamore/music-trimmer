@@ -1,9 +1,23 @@
 import {
-  $, h, clamp, fmtTime, fmtDuration, fmtSize, fmtTrack, parseTime, fileName, mnemonic,
+  $,
+  h,
+  clamp,
+  fmtTime,
+  fmtDuration,
+  fmtSize,
+  fmtTrack,
+  parseTime,
+  fileName,
 } from "./util.js";
 import {
-  openMenu, closeMenu, isMenuOpen, showDialog, openDialogEl,
-  installAccessKeys, annotateKeys, isTextEntry,
+  openMenu,
+  closeMenu,
+  isMenuOpen,
+  showDialog,
+  openDialogEl,
+  installAccessKeys,
+  annotateKeys,
+  isTextEntry,
 } from "./ui.js";
 
 // ---------------------------------------------------------------------------
@@ -40,6 +54,10 @@ let settings = {
   fadeIn: 0,
   fadeOut: 2,
   curve: "qsin",
+  collapsedColumns: [],
+  panelDock: "right",
+  controlsOpen: false,
+  settingsOpen: false,
 };
 /** path -> { size, modified, meta }: tags are only re-read when a file changed. */
 const metaCache = new Map();
@@ -53,18 +71,24 @@ const trackByPath = (p) => state.tracks.find((t) => t.path === p);
 // ---------------------------------------------------------------------------
 // Status + banner + settings persistence
 // ---------------------------------------------------------------------------
-const setStatus = (text) => { $("status").textContent = text; };
+const setStatus = (text) => {
+  $("status").textContent = text;
+};
 function showBanner(text) {
   $("banner").textContent = text;
   $("banner").hidden = false;
 }
-const hideBanner = () => { $("banner").hidden = true; };
+const hideBanner = () => {
+  $("banner").hidden = true;
+};
 
 let saveTimer = 0;
 function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    invoke("save_settings", { settings }).catch((e) => setStatus(`Could not save your settings: ${e}`));
+    invoke("save_settings", { settings }).catch((e) =>
+      setStatus(`Could not save your settings: ${e}`)
+    );
   }, 250);
 }
 
@@ -79,7 +103,11 @@ function rememberFolder(dir) {
 // ---------------------------------------------------------------------------
 async function chooseFolder() {
   try {
-    const picked = await tauri.dialog.open({ directory: true, multiple: false, title: "Choose your music folder" });
+    const picked = await tauri.dialog.open({
+      directory: true,
+      multiple: false,
+      title: "Choose your music folder",
+    });
     if (picked) return await loadFolder(picked, { remember: true });
   } catch (e) {
     setStatus(`Could not open the folder picker: ${e}`);
@@ -100,6 +128,18 @@ async function listFolder(dir) {
   return tracks;
 }
 
+/** File > Reload source folder: lists the folder again and re-reads every tag. */
+async function reloadFolder() {
+  const dir = state.dir || settings.sourceFolder;
+  if (!dir) return setStatus("There is no folder to reload yet. Use File > Open folder.");
+  for (const t of state.tracks) metaCache.delete(t.path);
+  if (!(await loadFolder(dir, { keepPanel: true }))) {
+    showBanner(
+      `The folder \u201c${dir}\u201d could not be read. Check that it still exists and the drive is connected.`
+    );
+  }
+}
+
 async function loadFolder(dir, { keepPanel = false, remember = false } = {}) {
   setStatus("Reading folder...");
   let tracks;
@@ -112,6 +152,11 @@ async function loadFolder(dir, { keepPanel = false, remember = false } = {}) {
   hideBanner();
   state.dir = dir;
   state.tracks = tracks;
+  if (keepPanel && state.editing) {
+    const same = trackByPath(state.editing.path);
+    if (same) state.editing.track = same;
+    else closePanel(); // the song is gone from the folder
+  }
   if (remember) rememberFolder(dir);
   const label = $("dirLabel");
   label.replaceChildren(h("bdi", {}, dir));
@@ -147,8 +192,10 @@ function compareTracks(a, b) {
   const { key, dir } = state.sort;
   const byName = () => collator.compare(a.relDir, b.relDir) || collator.compare(a.name, b.name);
   if (key === "name") return byName() * dir;
-  const va = SORT_VALUE[key](a), vb = SORT_VALUE[key](b);
-  const ea = va === "" || va == null || va === 0, eb = vb === "" || vb == null || vb === 0;
+  const va = SORT_VALUE[key](a),
+    vb = SORT_VALUE[key](b);
+  const ea = va === "" || va == null || va === 0,
+    eb = vb === "" || vb == null || vb === 0;
   if (ea && eb) return byName();
   if (ea) return 1; // songs without a value always go last
   if (eb) return -1;
@@ -161,7 +208,9 @@ function visibleTracks() {
   let list = state.tracks;
   if (q) {
     list = list.filter((t) =>
-      [t.relDir, t.name, t.meta?.title, t.meta?.artist, t.meta?.album].some((s) => s && s.toLowerCase().includes(q))
+      [t.relDir, t.name, t.meta?.title, t.meta?.artist, t.meta?.album].some(
+        (s) => s && s.toLowerCase().includes(q)
+      )
     );
   }
   return [...list].sort(compareTracks);
@@ -171,7 +220,7 @@ function rowCells(t) {
   const m = t.meta && !t.meta.error ? t.meta : null;
   const edited = EDITED_RE.test(t.name.replace(/\.[^.]+$/, ""));
   const cover = m?.cover
-    ? h("img", { class: "thumb", src: m.cover, alt: "", width: "32", height: "32" })
+    ? h("img", { class: "thumb", src: m.cover, alt: "", width: "26", height: "26" })
     : h("span", { class: "thumb no-cover", "aria-hidden": "true" });
   const text = (v) => h("td", { title: v || false }, v || "");
   return [
@@ -196,7 +245,11 @@ function rowCells(t) {
 }
 
 function makeRow(t) {
-  const tr = h("tr", { "data-path": t.path, tabindex: "-1", "aria-selected": String(t.path === state.selected) }, rowCells(t));
+  const tr = h(
+    "tr",
+    { "data-path": t.path, tabindex: "-1", "aria-selected": String(t.path === state.selected) },
+    rowCells(t)
+  );
   if (t.path === state.selected) tr.classList.add("selected");
   if (state.editing && t.path === state.editing.path) tr.classList.add("editing");
   return tr;
@@ -234,7 +287,14 @@ function renderList({ freshPath = null } = {}) {
   fixTabStop();
 
   for (const th of document.querySelectorAll("th[data-sort]")) {
-    th.setAttribute("aria-sort", th.dataset.sort === state.sort.key ? (state.sort.dir === 1 ? "ascending" : "descending") : "none");
+    th.setAttribute(
+      "aria-sort",
+      th.dataset.sort === state.sort.key
+        ? state.sort.dir === 1
+          ? "ascending"
+          : "descending"
+        : "none"
+    );
   }
   if (!noFolder) {
     const total = state.tracks.length;
@@ -276,7 +336,9 @@ const META_BATCH = 24;
 async function loadMetas() {
   const token = ++state.metaToken;
   const order = new Map(visibleTracks().map((t, i) => [t.path, i]));
-  const todo = state.tracks.filter((t) => !t.meta).sort((a, b) => (order.get(a.path) ?? 1e9) - (order.get(b.path) ?? 1e9));
+  const todo = state.tracks
+    .filter((t) => !t.meta)
+    .sort((a, b) => (order.get(a.path) ?? 1e9) - (order.get(b.path) ?? 1e9));
   if (!todo.length) return afterMetas(token);
   let done = 0;
   for (let i = 0; i < todo.length; i += META_BATCH) {
@@ -292,6 +354,7 @@ async function loadMetas() {
       t.meta = metas[j] || { path: t.path, error: "No answer from the reader." };
       metaCache.set(t.path, { size: t.size, modified: t.modified, meta: t.meta });
       updateRow(t);
+      if (state.editing?.path === t.path) renderPanelTags();
     });
     done += batch.length;
     setStatus(`Reading tags ${done} of ${todo.length}...`);
@@ -318,17 +381,52 @@ $("rows").addEventListener("keydown", (ev) => {
   };
   const track = trackByPath(tr.dataset.path);
   switch (ev.key) {
-    case "ArrowDown": ev.preventDefault(); move(i + 1); break;
-    case "ArrowUp": ev.preventDefault(); move(i - 1); break;
-    case "Home": ev.preventDefault(); move(0); break;
-    case "End": ev.preventDefault(); move(rows.length - 1); break;
-    case "PageDown": ev.preventDefault(); move(i + 10); break;
-    case "PageUp": ev.preventDefault(); move(i - 10); break;
-    case "Enter": ev.preventDefault(); if (track) openEditor(track); break;
-    case "F2": ev.preventDefault(); if (track) openTagEditor(track); break;
-    case "Delete": ev.preventDefault(); if (track) askDelete(track); break;
-    case "ContextMenu": ev.preventDefault(); if (track) openRowMenuAtRow(track, tr); break;
-    case "F10": if (ev.shiftKey && track) { ev.preventDefault(); openRowMenuAtRow(track, tr); } break;
+    case "ArrowDown":
+      ev.preventDefault();
+      move(i + 1);
+      break;
+    case "ArrowUp":
+      ev.preventDefault();
+      move(i - 1);
+      break;
+    case "Home":
+      ev.preventDefault();
+      move(0);
+      break;
+    case "End":
+      ev.preventDefault();
+      move(rows.length - 1);
+      break;
+    case "PageDown":
+      ev.preventDefault();
+      move(i + 10);
+      break;
+    case "PageUp":
+      ev.preventDefault();
+      move(i - 10);
+      break;
+    case "Enter":
+      ev.preventDefault();
+      if (track) openEditor(track);
+      break;
+    case "F2":
+      ev.preventDefault();
+      if (track) openTagEditor(track);
+      break;
+    case "Delete":
+      ev.preventDefault();
+      if (track) askDelete(track);
+      break;
+    case "ContextMenu":
+      ev.preventDefault();
+      if (track) openRowMenuAtRow(track, tr);
+      break;
+    case "F10":
+      if (ev.shiftKey && track) {
+        ev.preventDefault();
+        openRowMenuAtRow(track, tr);
+      }
+      break;
   }
 });
 $("rows").addEventListener("click", (ev) => {
@@ -355,11 +453,18 @@ $("rows").addEventListener("contextmenu", (ev) => {
 // ---------------------------------------------------------------------------
 function openRowMenu(track, x, y, returnTo) {
   openMenu({
-    x, y, returnTo, label: "Song actions",
+    x,
+    y,
+    returnTo,
+    label: "Song actions",
     items: [
       { label: "&Trim and fade\u2026", hint: "Enter", run: () => openEditor(track) },
       { label: "&Edit tags\u2026", hint: "F2", run: () => openTagEditor(track) },
-      { label: "&Show in folder", run: () => invoke("reveal_in_folder", { path: track.path }).catch((e) => setStatus(String(e))) },
+      {
+        label: "&Show in folder",
+        run: () =>
+          invoke("reveal_in_folder", { path: track.path }).catch((e) => setStatus(String(e))),
+      },
       { separator: true },
       { label: "&Delete\u2026", hint: "Delete", run: () => askDelete(track) },
     ],
@@ -370,20 +475,22 @@ function openRowMenuAtRow(track, tr) {
   openRowMenu(track, r.left + 64, r.bottom - 6, tr);
 }
 
-function openAppMenu() {
-  const btn = $("menuBtn");
-  if (btn.getAttribute("aria-expanded") === "true") return closeMenu();
-  const r = btn.getBoundingClientRect();
-  openMenu({
-    x: r.left, y: r.bottom + 4, anchor: btn, label: "Main menu",
-    items: [
-      { label: "&Open folder\u2026", hint: "Ctrl+O", run: chooseFolder },
-      { label: "&Change source\u2026", hint: "Ctrl+Shift+O", run: openSourceDialog },
-      { separator: true },
-      { label: "&Keyboard shortcuts", hint: "F1", run: openHelp },
-      { label: "Show &settings file", run: showSettingsFile },
-    ],
-  });
+/** The native File menu (built in lib.rs) tells the page which item was chosen. */
+function handleMenuAction(id) {
+  if (openDialogEl()) return;
+  closeMenu({ restoreFocus: false });
+  switch (id) {
+    case "open_folder":
+      return void chooseFolder();
+    case "change_source":
+      return void openSourceDialog();
+    case "reload_folder":
+      return void reloadFolder();
+    case "shortcuts":
+      return openHelp();
+    case "settings_file":
+      return void showSettingsFile();
+  }
 }
 
 async function showSettingsFile() {
@@ -401,12 +508,19 @@ async function showSettingsFile() {
 let tagCtx = null; // { track, coverAction, coverPath, cover }
 
 const TAG_FIELDS = [
-  ["tTitle", "title"], ["tArtist", "artist"], ["tAlbumArtist", "albumArtist"], ["tAlbum", "album"],
-  ["tGenre", "genre"], ["tComment", "comment"],
+  ["tTitle", "title"],
+  ["tArtist", "artist"],
+  ["tAlbumArtist", "albumArtist"],
+  ["tAlbum", "album"],
+  ["tGenre", "genre"],
+  ["tComment", "comment"],
 ];
 const TAG_NUMBERS = [
-  ["tYear", "year", "Year", 1, 9999], ["tTrack", "track", "Track", 0, 9999], ["tTrackTotal", "trackTotal", "Track total", 0, 9999],
-  ["tDisc", "disc", "Disc", 0, 999], ["tDiscTotal", "discTotal", "Disc total", 0, 999],
+  ["tYear", "year", "Year", 1, 9999],
+  ["tTrack", "track", "Track", 0, 9999],
+  ["tTrackTotal", "trackTotal", "Track total", 0, 9999],
+  ["tDisc", "disc", "Disc", 0, 999],
+  ["tDiscTotal", "discTotal", "Disc total", 0, 999],
 ];
 
 function renderTagCover() {
@@ -432,7 +546,8 @@ function renderTagCover() {
     note = "This song has no cover.";
   }
   $("tagCoverNote").textContent = note;
-  $("coverRemove").disabled = c.coverAction === "remove" || (!c.hasCover && c.coverAction !== "replace");
+  $("coverRemove").disabled =
+    c.coverAction === "remove" || (!c.hasCover && c.coverAction !== "replace");
 }
 
 async function openTagEditor(track) {
@@ -445,7 +560,8 @@ async function openTagEditor(track) {
     }
     track.meta = m;
   }
-  if (!m || m.error) return setStatus(`Cannot read the tags of ${track.name}: ${m?.error || "unknown error"}`);
+  if (!m || m.error)
+    return setStatus(`Cannot read the tags of ${track.name}: ${m?.error || "unknown error"}`);
 
   tagCtx = { track, coverAction: "keep", coverPath: null, cover: m.cover, hasCover: m.hasCover };
   $("tagsFile").textContent = track.name;
@@ -463,13 +579,20 @@ async function openTagEditor(track) {
 }
 
 function readTagForm() {
-  const edit = { path: tagCtx.track.path, coverAction: tagCtx.coverAction, coverPath: tagCtx.coverPath };
+  const edit = {
+    path: tagCtx.track.path,
+    coverAction: tagCtx.coverAction,
+    coverPath: tagCtx.coverPath,
+  };
   for (const [id, key] of TAG_FIELDS) edit[key] = $(id).value.trim();
   for (const [id, key, label, min, max] of TAG_NUMBERS) {
     const el = $(id);
     el.classList.remove("bad");
     const raw = el.value.trim();
-    if (raw === "") { edit[key] = null; continue; }
+    if (raw === "") {
+      edit[key] = null;
+      continue;
+    }
     const n = Number(raw);
     if (!Number.isInteger(n) || n < min || n > max) {
       el.classList.add("bad");
@@ -501,7 +624,9 @@ $("tagsForm").addEventListener("submit", async (ev) => {
     track.meta = meta;
     metaCache.set(track.path, { size: track.size, modified: track.modified, meta });
     // the file changed on disk, so its size and date changed too
-    const fresh = (await invoke("list_audio", { dir: state.dir, recursive: settings.includeSubfolders })).find((x) => x.path === track.path);
+    const fresh = (
+      await invoke("list_audio", { dir: state.dir, recursive: settings.includeSubfolders })
+    ).find((x) => x.path === track.path);
     if (fresh) {
       Object.assign(track, { size: fresh.size, modified: fresh.modified });
       metaCache.set(track.path, { size: fresh.size, modified: fresh.modified, meta });
@@ -523,7 +648,8 @@ $("tagsCancel").addEventListener("click", () => $("tagsDlg").close("cancel"));
 $("coverChange").addEventListener("click", async () => {
   try {
     const picked = await tauri.dialog.open({
-      multiple: false, title: "Choose a cover picture",
+      multiple: false,
+      title: "Choose a cover picture",
       filters: [{ name: "Pictures", extensions: ["jpg", "jpeg", "png"] }],
     });
     if (!picked) return;
@@ -588,7 +714,7 @@ function afterDelete(track) {
   state.selected = neighbour?.path ?? null;
   renderList();
   if (neighbour) selectRow(neighbour.path, { focus: true });
-  else $("menuBtn").focus();
+  else ($("filter").disabled ? $("emptyOpenBtn") : $("filter")).focus();
   setStatus(`Moved ${track.name} to the Recycle Bin`);
 }
 
@@ -610,8 +736,11 @@ function renderSourceList() {
     const pick = h(
       "button",
       {
-        class: "source-item", type: "button", "aria-current": current ? "true" : false,
-        "data-bare": i < 9 ? String(i + 1) : false, "data-tip": f,
+        class: "source-item",
+        type: "button",
+        "aria-current": current ? "true" : false,
+        "data-bare": i < 9 ? String(i + 1) : false,
+        "data-tip": f,
       },
       h("span", { class: "num" }, i < 9 ? `${i + 1}` : ""),
       h("span", { class: "path" }, f),
@@ -620,13 +749,27 @@ function renderSourceList() {
     pick.addEventListener("click", async () => {
       $("sourceDlg").close("picked");
       if (!(await loadFolder(f, { remember: true }))) {
-        showBanner(`The folder \u201c${f}\u201d could not be opened. Check that it still exists and the drive is connected.`);
+        showBanner(
+          `The folder \u201c${f}\u201d could not be opened. Check that it still exists and the drive is connected.`
+        );
       }
     });
     pick.addEventListener("keydown", (ev) => {
-      if (ev.key === "Delete") { ev.preventDefault(); removeSource(f); }
+      if (ev.key === "Delete") {
+        ev.preventDefault();
+        removeSource(f);
+      }
     });
-    const remove = h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${f} from the list`, title: "Remove from list (Delete)" }, "\u2715");
+    const remove = h(
+      "button",
+      {
+        class: "icon-btn",
+        type: "button",
+        "aria-label": `Remove ${f} from the list`,
+        title: "Remove from list (Delete)",
+      },
+      "\u2715"
+    );
     remove.addEventListener("click", () => removeSource(f));
     list.append(h("li", {}, pick, remove));
   });
@@ -651,51 +794,75 @@ $("sourceBrowse").addEventListener("click", async () => {
 // Keyboard help
 // ---------------------------------------------------------------------------
 const SHORTCUTS = [
-  ["Everywhere", [
-    ["Alt+M", "Open the menu"],
-    ["Ctrl+O", "Open folder"],
-    ["Ctrl+Shift+O", "Change source"],
-    ["Alt+F or Ctrl+F", "Filter the list (Esc clears it)"],
-    ["Alt+U", "Include subfolders on or off"],
-    ["Alt+1 to Alt+8", "Sort by file name, title, artist, album, time, track, type, size"],
-    ["F1", "Show this list"],
-  ]],
-  ["Song list", [
-    ["Up, Down, Home, End, Page Up, Page Down", "Move between songs"],
-    ["Enter", "Trim and fade"],
-    ["F2", "Edit tags"],
-    ["Delete", "Delete the song (to the Recycle Bin)"],
-    ["Menu key or Shift+F10", "Open the song menu (same as right-click)"],
-  ]],
-  ["Trim and fade panel", [
-    ["Space or Alt+P", "Play or pause"],
-    ["Alt+C", "Preview cut"],
-    ["Alt+E", "Preview ending"],
-    ["Alt+S", "Start time"],
-    ["Alt+N", "End time"],
-    ["[ and ]", "Set start or end at the playhead"],
-    ["Alt+I", "Fade in"],
-    ["Alt+O", "Fade out"],
-    ["Alt+H", "Fade shape"],
-    ["Alt+L", "Lossless cut on or off"],
-    ["Ctrl+S or Alt+V", "Save edited copy"],
-    ["Alt+T", "Edit tags"],
-    ["Esc or Alt+X", "Close the panel"],
-  ]],
-  ["Edit tags window", [
-    ["Alt+T, A, R, B, Y", "Title, artist, album artist, album, year"],
-    ["Alt+K and Alt+O", "Track number and track total"],
-    ["Alt+D and Alt+F", "Disc number and disc total"],
-    ["Alt+G and Alt+M", "Genre and comment"],
-    ["Alt+H and Alt+V", "Change cover and remove cover"],
-    ["Enter or Alt+S", "Save tags"],
-    ["Esc or Alt+C", "Cancel"],
-  ]],
-  ["Menus", [
-    ["Underlined letter", "Choose that item"],
-    ["Up, Down, Home, End, Enter", "Move and choose"],
-    ["Esc", "Close the menu"],
-  ]],
+  [
+    "Everywhere",
+    [
+      ["Alt+F", "Open the File menu (then the underlined letter)"],
+      ["Ctrl+O", "Open folder"],
+      ["Ctrl+Shift+O", "Change source"],
+      ["F5 or Ctrl+R", "Reload source folder"],
+      ["F12", "Check HTML (developer tools)"],
+      ["Alt+R or Ctrl+F", "Filter the list (Esc clears it)"],
+      ["Alt+U", "Include subfolders on or off"],
+      ["Alt+1 to Alt+8", "Sort by file name, title, artist, album, time, track, type, size"],
+      [
+        "Alt+Shift+2 to Alt+Shift+6",
+        "Collapse or expand the title, artist, album, time and track columns",
+      ],
+      ["F1", "Show this list"],
+    ],
+  ],
+  [
+    "Song list",
+    [
+      ["Up, Down, Home, End, Page Up, Page Down", "Move between songs"],
+      ["Enter", "Trim and fade"],
+      ["F2", "Edit tags"],
+      ["Delete", "Delete the song (to the Recycle Bin)"],
+      ["Menu key or Shift+F10", "Open the song menu (same as right-click)"],
+    ],
+  ],
+  [
+    "Song panel",
+    [
+      ["Space or Alt+P", "Play or pause"],
+      ["Alt+C", "Preview cut"],
+      ["Alt+E", "Preview ending"],
+      ["Alt+D", "Dock the panel at the bottom or at the right"],
+      ["Alt+M", "Show or hide Trim and fade"],
+      ["Alt+G", "Show or hide Settings"],
+      ["Alt+S", "Start time"],
+      ["Alt+N", "End time"],
+      ["[ and ]", "Set start or end at the playhead"],
+      ["Alt+I", "Fade in"],
+      ["Alt+O", "Fade out"],
+      ["Alt+H", "Fade shape"],
+      ["Alt+L", "Lossless cut on or off"],
+      ["Ctrl+S or Alt+V", "Save edited copy"],
+      ["Alt+T", "Edit tags"],
+      ["Esc or Alt+X", "Close the panel"],
+    ],
+  ],
+  [
+    "Edit tags window",
+    [
+      ["Alt+T, A, R, B, Y", "Title, artist, album artist, album, year"],
+      ["Alt+K and Alt+O", "Track number and track total"],
+      ["Alt+D and Alt+F", "Disc number and disc total"],
+      ["Alt+G and Alt+M", "Genre and comment"],
+      ["Alt+H and Alt+V", "Change cover and remove cover"],
+      ["Alt+S or Enter", "Save tags"],
+      ["Alt+C or Esc", "Cancel"],
+    ],
+  ],
+  [
+    "Menus",
+    [
+      ["Underlined letter", "Choose that item"],
+      ["Up, Down, Home, End, Enter", "Move and choose"],
+      ["Esc", "Close the menu"],
+    ],
+  ],
 ];
 
 function openHelp() {
@@ -703,7 +870,22 @@ function openHelp() {
   body.replaceChildren();
   for (const [title, rows] of SHORTCUTS) {
     body.append(h("h3", {}, title));
-    body.append(h("dl", {}, rows.flatMap(([k, d]) => [h("dt", {}, ...k.split(/( or | and | to |, )/).map((p, i) => (i % 2 ? ` ${p.trim()} `.replace(/^ ,/, ",") : h("kbd", {}, p)))), h("dd", {}, d)])));
+    body.append(
+      h(
+        "dl",
+        {},
+        rows.flatMap(([k, d]) => [
+          h(
+            "dt",
+            {},
+            ...k
+              .split(/( or | and | to |, )/)
+              .map((p, i) => (i % 2 ? ` ${p.trim()} `.replace(/^ ,/, ",") : h("kbd", {}, p)))
+          ),
+          h("dd", {}, d),
+        ])
+      )
+    );
   }
   showDialog($("helpDlg"));
 }
@@ -738,7 +920,15 @@ async function openEditor(track) {
   closeMenu({ restoreFocus: false });
   stopPlayback();
   const token = Symbol("load");
-  state.editing = { path: track.path, track, info: null, start: 0, end: 0, peaks: null, loadToken: token };
+  state.editing = {
+    path: track.path,
+    track,
+    info: null,
+    start: 0,
+    end: 0,
+    peaks: null,
+    loadToken: token,
+  };
   markEditingRow();
   $("main").classList.add("has-panel");
   $("panel").hidden = false;
@@ -770,8 +960,16 @@ async function openEditor(track) {
     fmtDuration(info.duration),
     info.bitrate ? `${Math.round(info.bitrate / 1000)} kbps` : null,
     info.sampleRate ? `${(info.sampleRate / 1000).toFixed(1)} kHz` : null,
-    info.channels === 1 ? "mono" : info.channels === 2 ? "stereo" : info.channels ? `${info.channels} ch` : null,
-  ].filter(Boolean).join("  \u00b7  ");
+    info.channels === 1
+      ? "mono"
+      : info.channels === 2
+        ? "stereo"
+        : info.channels
+          ? `${info.channels} ch`
+          : null,
+  ]
+    .filter(Boolean)
+    .join("  \u00b7  ");
 
   renderPanelTags();
   const reencodable = canReencode(info.codec);
@@ -798,17 +996,49 @@ function renderPanelTags() {
   const t = ed.info.tags;
   const useMeta = m && !m.error;
   const rows = useMeta
-    ? [["Title", m.title], ["Artist", m.artist], ["Album", m.album], ["Year", m.year], ["Track", fmtTrack(m)]]
-    : [["Title", t.title], ["Artist", t.artist], ["Album", t.album], ["Year", t.date || t.year], ["Track", t.track || t.tracknumber]];
+    ? [
+        ["Title", m.title],
+        ["Artist", m.artist],
+        ["Album", m.album],
+        ["Year", m.year],
+        ["Track", fmtTrack(m)],
+      ]
+    : [
+        ["Title", t.title],
+        ["Artist", t.artist],
+        ["Album", t.album],
+        ["Year", t.date || t.year],
+        ["Track", t.track || t.tracknumber],
+      ];
+  const cover = useMeta ? m.cover : null;
+  const box = $("pCover");
+  box.replaceChildren();
+  box.classList.toggle("has-cover", !!cover);
+  if (cover) box.append(h("img", { src: cover, alt: "" }));
   const dl = $("pTags");
   dl.replaceChildren();
   for (const [k, v] of rows) if (v) dl.append(h("dt", {}, k), h("dd", {}, String(v)));
-  if (useMeta ? m.hasCover : ed.info.hasCover) dl.append(h("dt", {}, "Cover"), h("dd", {}, "embedded picture"));
+  if (useMeta ? m.hasCover : ed.info.hasCover)
+    dl.append(h("dt", {}, "Cover"), h("dd", {}, "embedded picture"));
   if (!dl.children.length) dl.append(h("dd", { class: "none" }, "This file has no tags."));
 }
 
 function setControlsEnabled(on) {
-  for (const id of ["playBtn", "previewBtn", "previewEndBtn", "startInput", "endInput", "startHere", "endHere", "saveBtn", "fadeIn", "fadeOut", "curve", "lossless", "editTagsBtn"]) {
+  for (const id of [
+    "playBtn",
+    "previewBtn",
+    "previewEndBtn",
+    "startInput",
+    "endInput",
+    "startHere",
+    "endHere",
+    "saveBtn",
+    "fadeIn",
+    "fadeOut",
+    "curve",
+    "lossless",
+    "editTagsBtn",
+  ]) {
     $(id).disabled = !on;
   }
 }
@@ -834,11 +1064,31 @@ function updateFxState() {
   $("saveHint").textContent = supported
     ? `Saved next to the original as \u201c${predictName(ed.track)}\u201d. The original stays as it is.`
     : `Fades are not available for ${ed.info.codec} files. The cut is lossless.`;
-  const noop = ed.start <= 0.0005 && ed.end >= ed.info.duration - 0.0005 &&
+  const noop =
+    ed.start <= 0.0005 &&
+    ed.end >= ed.info.duration - 0.0005 &&
     (lossless || (num($("fadeIn")) === 0 && num($("fadeOut")) === 0));
   $("saveBtn").disabled = noop;
-  if (noop && supported) $("saveHint").textContent = "Move the handles or add a fade to make a change.";
+  if (noop && supported)
+    $("saveHint").textContent = "Move the handles or add a fade to make a change.";
+  updateSummary();
   drawWave();
+}
+
+/** One line shown next to "Trim and fade" so the section can stay folded. */
+function updateSummary() {
+  const ed = state.editing;
+  const box = $("controlsSummary");
+  if (!ed?.info) return void (box.textContent = "");
+  const short = (t) => fmtTime(t).replace(/\.?0+$/, "");
+  const whole = ed.start <= 0.0005 && ed.end >= ed.info.duration - 0.0005;
+  const parts = [whole ? "whole song" : `${short(ed.start)} to ${short(ed.end)}`];
+  if ($("lossless").checked) parts.push("lossless");
+  else {
+    if (num($("fadeIn")) > 0) parts.push(`fade in ${num($("fadeIn"))} s`);
+    if (num($("fadeOut")) > 0) parts.push(`fade out ${num($("fadeOut"))} s`);
+  }
+  box.textContent = parts.join(", ");
 }
 
 /** Mirrors unique_output_path() in audio.rs so the hint shows the real name in nearly every case. */
@@ -847,7 +1097,9 @@ function predictName(track) {
   const stem = dot > 0 ? track.name.slice(0, dot) : track.name;
   const ext = dot > 0 ? track.name.slice(dot) : "";
   const base = stem.replace(EDITED_RE, "");
-  const taken = new Set(state.tracks.filter((t) => t.relDir === track.relDir).map((t) => t.name.toLowerCase()));
+  const taken = new Set(
+    state.tracks.filter((t) => t.relDir === track.relDir).map((t) => t.name.toLowerCase())
+  );
   for (let n = 1; n < 10000; n++) {
     const name = `${base} (${n === 1 ? "edited" : "edited " + n})${ext}`;
     if (!taken.has(name.toLowerCase())) return name;
@@ -892,7 +1144,9 @@ function bindTimeInput(input, apply) {
     apply(t);
   };
   input.addEventListener("change", commit);
-  input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") commit(); });
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") commit();
+  });
 }
 
 // --- waveform ---
@@ -902,7 +1156,8 @@ const MAX_DECODE_BYTES = 90 * 1024 * 1024;
 async function loadWaveform(track, token) {
   const note = $("waveNote");
   if (track.size > MAX_DECODE_BYTES) {
-    note.textContent = "This file is large, so the waveform is skipped. Use the time boxes or the playhead buttons to set the cut.";
+    note.textContent =
+      "This file is large, so the waveform is skipped. Use the time boxes or the playhead buttons to set the cut.";
     note.hidden = false;
     return;
   }
@@ -940,7 +1195,8 @@ async function loadWaveform(track, token) {
     drawWave();
   } catch {
     if (state.editing?.loadToken !== token) return;
-    note.textContent = "No waveform for this file. You can still set the cut with the time boxes and the playhead buttons.";
+    note.textContent =
+      "No waveform for this file. You can still set the cut with the time boxes and the playhead buttons.";
   } finally {
     ctx?.close?.();
   }
@@ -958,16 +1214,20 @@ const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyV
 function curveGain(kind, x) {
   x = clamp(x, 0, 1);
   switch (kind) {
-    case "tri": return x;
-    case "hsin": return (1 - Math.cos(Math.PI * x)) / 2;
-    default: return Math.sin((x * Math.PI) / 2);
+    case "tri":
+      return x;
+    case "hsin":
+      return (1 - Math.cos(Math.PI * x)) / 2;
+    default:
+      return Math.sin((x * Math.PI) / 2);
   }
 }
 function gainAt(t) {
   const ed = state.editing;
   if (!ed?.info || $("lossless").checked) return 1;
   const curve = $("curve").value;
-  const fin = num($("fadeIn")), fout = num($("fadeOut"));
+  const fin = num($("fadeIn")),
+    fout = num($("fadeOut"));
   let g = 1;
   if (fin > 0 && t < ed.start + fin) g *= curveGain(curve, (t - ed.start) / fin);
   if (fout > 0 && t > ed.end - fout) g *= curveGain(curve, (ed.end - t) / fout);
@@ -987,14 +1247,18 @@ function sizeCanvas() {
 
 function drawWave() {
   const dpr = sizeCanvas();
-  const W = canvas.width, H = canvas.height;
+  const W = canvas.width,
+    H = canvas.height;
   g2d.clearRect(0, 0, W, H);
   const ed = state.editing;
   if (!ed?.info) return;
   const dur = ed.info.duration || 1;
   const xOf = (t) => (t / dur) * W;
   const mid = H / 2;
-  const colIn = cssVar("--wave-in"), colOut = cssVar("--wave-out"), colCut = cssVar("--cut"), colAcc = cssVar("--accent");
+  const colIn = cssVar("--wave-in"),
+    colOut = cssVar("--wave-out"),
+    colCut = cssVar("--cut"),
+    colAcc = cssVar("--accent");
 
   const barW = Math.max(1, Math.floor(2 * dpr));
   const gap = Math.max(1, Math.floor(1 * dpr));
@@ -1056,7 +1320,9 @@ canvas.addEventListener("pointermove", (ev) => {
   if (drag) (drag === "start" ? setStart : setEnd)(pointerTime(ev));
   else canvas.style.cursor = nearHandle(ev) ? "ew-resize" : "pointer";
 });
-const endDrag = () => { drag = null; };
+const endDrag = () => {
+  drag = null;
+};
 canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
 new ResizeObserver(() => drawWave()).observe(canvas);
@@ -1074,9 +1340,14 @@ function tick() {
   }
   rafId = audio.paused ? 0 : requestAnimationFrame(tick);
 }
-const startTicking = () => { if (!rafId) rafId = requestAnimationFrame(tick); };
+const startTicking = () => {
+  if (!rafId) rafId = requestAnimationFrame(tick);
+};
 
-audio.addEventListener("play", () => { setPlayLabel(true); startTicking(); });
+audio.addEventListener("play", () => {
+  setPlayLabel(true);
+  startTicking();
+});
 audio.addEventListener("pause", () => {
   setPlayLabel(false);
   if (previewing) {
@@ -1085,11 +1356,16 @@ audio.addEventListener("pause", () => {
   }
   drawWave();
 });
-audio.addEventListener("ended", () => { previewing = null; audio.volume = 1; });
+audio.addEventListener("ended", () => {
+  previewing = null;
+  audio.volume = 1;
+});
 audio.addEventListener("seeked", drawWave);
 audio.addEventListener("error", () => {
   if (state.editing && audio.getAttribute("src")) {
-    setStatus("This file cannot be played here, but you can still set the cut with the time boxes and save it.");
+    setStatus(
+      "This file cannot be played here, but you can still set the cut with the time boxes and save it."
+    );
   }
 });
 
@@ -1125,14 +1401,53 @@ function showResult({ error, warning, name, output }) {
   box.className = "result " + (error ? "err" : "ok");
   box.replaceChildren();
   if (error) {
-    box.append(h("p", { class: "err-title" }, "Could not save the edited copy"), h("pre", {}, error));
+    box.append(
+      h("p", { class: "err-title" }, "Could not save the edited copy"),
+      h("pre", {}, error)
+    );
   } else {
-    box.append(h("p", {}, h("span", { class: "ok-title" }, "Saved. "), `Your edited copy is \u201c${name}\u201d.`));
+    box.append(
+      h(
+        "p",
+        {},
+        h("span", { class: "ok-title" }, "Saved. "),
+        `Your edited copy is \u201c${name}\u201d.`
+      )
+    );
     if (warning) box.append(h("p", { class: "warn" }, warning));
     box.append(
-      h("div", { class: "actions" },
-        h("button", { class: "btn small", type: "button", "data-key": "d", "data-tip": "Show in folder", onclick: () => invoke("reveal_in_folder", { path: output }).catch((e) => setStatus(String(e))) }, "Show in fol", h("u", {}, "d"), "er"),
-        h("button", { class: "btn small", type: "button", "data-key": "y", "data-tip": "Edit this copy", onclick: () => { const t = trackByPath(output); if (t) openEditor(t); } }, "Edit this cop", h("u", {}, "y"))
+      h(
+        "div",
+        { class: "actions" },
+        h(
+          "button",
+          {
+            class: "btn small",
+            type: "button",
+            "data-key": "w",
+            "data-tip": "Show in folder",
+            onclick: () =>
+              invoke("reveal_in_folder", { path: output }).catch((e) => setStatus(String(e))),
+          },
+          "Sho",
+          h("u", {}, "w"),
+          " in folder"
+        ),
+        h(
+          "button",
+          {
+            class: "btn small",
+            type: "button",
+            "data-key": "y",
+            "data-tip": "Edit this copy",
+            onclick: () => {
+              const t = trackByPath(output);
+              if (t) openEditor(t);
+            },
+          },
+          "Edit this cop",
+          h("u", {}, "y")
+        )
       )
     );
     annotateKeys(box);
@@ -1179,7 +1494,6 @@ $("editTagsBtn").addEventListener("click", () => {
 // ---------------------------------------------------------------------------
 // Wiring
 // ---------------------------------------------------------------------------
-$("menuBtn").addEventListener("click", openAppMenu);
 $("emptyOpenBtn").addEventListener("click", chooseFolder);
 $("closePanel").addEventListener("click", closePanel);
 $("recursive").addEventListener("change", () => {
@@ -1200,14 +1514,72 @@ $("filter").addEventListener("keydown", (ev) => {
     renderList();
   }
 });
+// --- sorting: a button in every column header ---
+function setSort(key) {
+  state.sort = { key, dir: state.sort.key === key ? -state.sort.dir : 1 };
+  settings.sortKey = state.sort.key;
+  settings.sortDir = state.sort.dir;
+  persist();
+  renderList();
+}
 for (const th of document.querySelectorAll("th[data-sort]")) {
-  th.querySelector("button").addEventListener("click", () => {
-    const key = th.dataset.sort;
-    state.sort = { key, dir: state.sort.key === key ? -state.sort.dir : 1 };
-    settings.sortKey = state.sort.key;
-    settings.sortDir = state.sort.dir;
+  th.querySelector(".sort-btn, .sort-head").addEventListener("click", () =>
+    setSort(th.dataset.sort)
+  );
+}
+
+// --- collapsing the tag columns: click the column name ---
+const TAG_COLUMNS = ["title", "artist", "album", "duration", "track"];
+function applyColumns() {
+  const collapsed = new Set(settings.collapsedColumns);
+  for (const col of TAG_COLUMNS) {
+    const th = document.querySelector(`th[data-sort="${col}"]`);
+    const btn = th.querySelector(".col-toggle");
+    const is = collapsed.has(col);
+    $("table").classList.toggle(`hide-${col}`, is);
+    th.classList.toggle("is-collapsed", is);
+    btn.setAttribute("aria-expanded", String(!is));
+    btn.dataset.tip = `${is ? "Expand" : "Collapse"} the ${btn.dataset.label} column`;
+    annotateKeys(th);
+  }
+}
+for (const btn of document.querySelectorAll(".col-toggle")) {
+  btn.addEventListener("click", () => {
+    const col = btn.dataset.col;
+    const set = new Set(settings.collapsedColumns);
+    if (!set.delete(col)) set.add(col);
+    settings.collapsedColumns = TAG_COLUMNS.filter((c) => set.has(c));
     persist();
-    renderList();
+    applyColumns();
+  });
+}
+
+// --- where the song panel sits: at the right, or under the songs ---
+function applyDock() {
+  const bottom = settings.panelDock === "bottom";
+  $("main").classList.toggle("dock-bottom", bottom);
+  $("dockLabel").replaceChildren(h("u", {}, "D"), bottom ? "ock at right" : "ock at bottom");
+  $("dockBtn").dataset.tip = bottom
+    ? "Dock the editor at the right"
+    : "Dock the editor at the bottom";
+  annotateKeys($("dockBtn").parentElement);
+}
+$("dockBtn").addEventListener("click", () => {
+  settings.panelDock = settings.panelDock === "bottom" ? "right" : "bottom";
+  persist();
+  applyDock();
+  drawWave();
+});
+
+// --- the folding sections remember whether they were open ---
+for (const [id, key] of [
+  ["controlsBox", "controlsOpen"],
+  ["settingsBox", "settingsOpen"],
+]) {
+  $(id).addEventListener("toggle", () => {
+    if (settings[key] === $(id).open) return;
+    settings[key] = $(id).open;
+    persist();
   });
 }
 
@@ -1220,7 +1592,10 @@ for (const id of ["fadeIn", "fadeOut", "curve", "lossless"]) {
   $(id).addEventListener("change", updateFxState);
 }
 // remember the fade the user likes for next time
-for (const [id, key] of [["fadeIn", "fadeIn"], ["fadeOut", "fadeOut"]]) {
+for (const [id, key] of [
+  ["fadeIn", "fadeIn"],
+  ["fadeOut", "fadeOut"],
+]) {
   $(id).addEventListener("change", () => {
     if (state.editing?.info && canReencode(state.editing.info.codec)) {
       settings[key] = num($(id));
@@ -1228,7 +1603,10 @@ for (const [id, key] of [["fadeIn", "fadeIn"], ["fadeOut", "fadeOut"]]) {
     }
   });
 }
-$("curve").addEventListener("change", () => { settings.curve = $("curve").value; persist(); });
+$("curve").addEventListener("change", () => {
+  settings.curve = $("curve").value;
+  persist();
+});
 
 const focusFilter = () => {
   if ($("filter").disabled) return;
@@ -1241,14 +1619,42 @@ document.addEventListener("keydown", (ev) => {
   const k = ev.key;
   if ((ev.ctrlKey || ev.metaKey) && !ev.altKey) {
     const low = k.toLowerCase();
-    if (low === "o") { ev.preventDefault(); return ev.shiftKey ? openSourceDialog() : void chooseFolder(); }
-    if (low === "f") { ev.preventDefault(); return focusFilter(); }
-    if (low === "s" && state.editing?.info) { ev.preventDefault(); return $("saveBtn").click(); }
+    if (low === "o") {
+      ev.preventDefault();
+      return ev.shiftKey ? openSourceDialog() : void chooseFolder();
+    }
+    if (low === "f") {
+      ev.preventDefault();
+      return focusFilter();
+    }
+    if (low === "r") {
+      ev.preventDefault();
+      return void reloadFolder();
+    } // not the webview's own reload
+    if (low === "s" && state.editing?.info) {
+      ev.preventDefault();
+      return $("saveBtn").click();
+    }
     return;
   }
-  if (k === "F1") { ev.preventDefault(); return openHelp(); }
-  if (k === "Escape" && state.editing && !isTextEntry(ev.target)) { ev.preventDefault(); return closePanel(); }
-  if (k === " " && state.editing?.info && !isTextEntry(ev.target) && !["SELECT", "BUTTON", "INPUT"].includes(ev.target.tagName)) {
+  if (k === "F1") {
+    ev.preventDefault();
+    return openHelp();
+  }
+  if (k === "F5") {
+    ev.preventDefault();
+    return void reloadFolder();
+  }
+  if (k === "Escape" && state.editing && !isTextEntry(ev.target)) {
+    ev.preventDefault();
+    return closePanel();
+  }
+  if (
+    k === " " &&
+    state.editing?.info &&
+    !isTextEntry(ev.target) &&
+    !["SELECT", "BUTTON", "INPUT"].includes(ev.target.tagName)
+  ) {
     ev.preventDefault();
     togglePlay();
   }
@@ -1256,6 +1662,8 @@ document.addEventListener("keydown", (ev) => {
 
 // The browser's own context menu is never useful here; right-click on a song opens our menu instead.
 document.addEventListener("contextmenu", (ev) => ev.preventDefault());
+
+tauri.event?.listen("menu", (ev) => handleMenuAction(ev.payload)).catch(() => {});
 
 installAccessKeys({ getScope: () => openDialogEl() || $("app") });
 annotateKeys(document);
@@ -1274,10 +1682,16 @@ annotateKeys(document);
   }
   state.sort = { key: settings.sortKey, dir: settings.sortDir };
   $("recursive").checked = settings.includeSubfolders;
+  $("controlsBox").open = !!settings.controlsOpen;
+  $("settingsBox").open = !!settings.settingsOpen;
+  applyColumns();
+  applyDock();
   setPlayLabel(false);
   if (settings.sourceFolder) {
     if (!(await loadFolder(settings.sourceFolder))) {
-      showBanner(`Your music folder \u201c${settings.sourceFolder}\u201d could not be opened. Check that it still exists, or choose another one from the menu.`);
+      showBanner(
+        `Your music folder \u201c${settings.sourceFolder}\u201d could not be opened. Check that it still exists, or choose another one from File > Change source.`
+      );
     }
   }
 })();

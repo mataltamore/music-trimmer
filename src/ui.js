@@ -2,7 +2,7 @@
 import { h, mnemonic } from "./util.js";
 
 // ---------------------------------------------------------------------------
-// Popup menu (used for the Menu button and for right-click)
+// Popup menu (used for right-click on a song)
 // ---------------------------------------------------------------------------
 let menuEl = null;
 let menuReturn = null;
@@ -84,12 +84,31 @@ export function openMenu({ items, x, y, returnTo = null, anchor = null, label = 
     const i = enabled.indexOf(document.activeElement);
     const go = (n) => enabled[(n + enabled.length) % enabled.length]?.focus();
     switch (ev.key) {
-      case "ArrowDown": ev.preventDefault(); go(i + 1); return;
-      case "ArrowUp": ev.preventDefault(); go(i < 0 ? -1 : i - 1); return;
-      case "Home": ev.preventDefault(); go(0); return;
-      case "End": ev.preventDefault(); go(enabled.length - 1); return;
-      case "Escape": ev.preventDefault(); ev.stopPropagation(); closeMenu(); return;
-      case "Tab": ev.preventDefault(); closeMenu(); return;
+      case "ArrowDown":
+        ev.preventDefault();
+        go(i + 1);
+        return;
+      case "ArrowUp":
+        ev.preventDefault();
+        go(i < 0 ? -1 : i - 1);
+        return;
+      case "Home":
+        ev.preventDefault();
+        go(0);
+        return;
+      case "End":
+        ev.preventDefault();
+        go(enabled.length - 1);
+        return;
+      case "Escape":
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeMenu();
+        return;
+      case "Tab":
+        ev.preventDefault();
+        closeMenu();
+        return;
     }
     if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
       const k = ev.key.toLowerCase();
@@ -135,25 +154,45 @@ export const openDialogEl = () => document.querySelector("dialog[open]");
 // ---------------------------------------------------------------------------
 // Access keys
 //   data-key="p"    -> Alt+P focuses or presses that control (shown as an underlined letter)
+//   data-shiftkey="2" -> Alt+Shift+2 (matched by physical key, so it works on any keyboard layout)
 //   data-bare="["   -> the key on its own, when you are not typing in a field
 // Keys only apply inside the active scope: the open dialog, or else the main window.
 // ---------------------------------------------------------------------------
 const TEXT_TYPES = new Set(["text", "search", "number", "email", "url", "tel", "password"]);
 export const isTextEntry = (el) =>
-  !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TEXT_TYPES.has(el.type)) || el.isContentEditable);
+  !!el &&
+  (el.tagName === "TEXTAREA" ||
+    (el.tagName === "INPUT" && TEXT_TYPES.has(el.type)) ||
+    el.isContentEditable);
+
+/** The closed <details> a control hides in (its own summary is always visible). */
+function closedFold(el) {
+  const d = el.closest("details:not([open])");
+  return d && !el.closest("summary") ? d : null;
+}
 
 function usable(el) {
-  return !el.disabled && !el.closest("fieldset:disabled") && !el.closest("[hidden]") && el.getClientRects().length > 0;
+  if (el.disabled || el.closest("fieldset:disabled") || el.closest("[hidden]")) return false;
+  // a control inside a folded section counts: using its key unfolds the section
+  return (closedFold(el) || el).getClientRects().length > 0;
 }
 
 function activate(el) {
+  const fold = closedFold(el);
+  if (fold) fold.open = true;
   if (el.tagName === "SELECT" || isTextEntry(el)) {
     el.focus();
     if (el.select && el.tagName !== "SELECT") el.select();
   } else {
     el.click();
     // keep focus on a pressed button, unless the click opened a menu or dialog that took the focus
-    if (el.tagName === "BUTTON" && document.contains(el) && !isMenuOpen() && !openDialogEl()) el.focus();
+    if (
+      (el.tagName === "BUTTON" || el.tagName === "SUMMARY") &&
+      document.contains(el) &&
+      !isMenuOpen() &&
+      !openDialogEl()
+    )
+      el.focus();
   }
 }
 
@@ -171,15 +210,39 @@ export function installAccessKeys({ getScope, onBlocked = () => false }) {
       const k = keyOf(ev);
       if (!k) return;
       const scope = getScope();
+      if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
+        const code = /^(?:Key|Digit)(.)$/.exec(ev.code || "");
+        const el =
+          code &&
+          [...scope.querySelectorAll("[data-shiftkey]")].find(
+            (e) => e.dataset.shiftkey === code[1].toLowerCase() && usable(e)
+          );
+        if (el) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          activate(el);
+          return;
+        }
+      }
       if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
-        const el = [...scope.querySelectorAll("[data-key]")].find((e) => e.dataset.key === k && usable(e));
+        const el = [...scope.querySelectorAll("[data-key]")].find(
+          (e) => e.dataset.key === k && usable(e)
+        );
         if (el) {
           ev.preventDefault();
           ev.stopPropagation();
           activate(el);
         }
-      } else if (!ev.altKey && !ev.ctrlKey && !ev.metaKey && !isTextEntry(ev.target) && ev.target.tagName !== "SELECT") {
-        const el = [...scope.querySelectorAll("[data-bare]")].find((e) => e.dataset.bare === k && usable(e));
+      } else if (
+        !ev.altKey &&
+        !ev.ctrlKey &&
+        !ev.metaKey &&
+        !isTextEntry(ev.target) &&
+        ev.target.tagName !== "SELECT"
+      ) {
+        const el = [...scope.querySelectorAll("[data-bare]")].find(
+          (e) => e.dataset.bare === k && usable(e)
+        );
         if (el) {
           ev.preventDefault();
           activate(el);
@@ -192,17 +255,22 @@ export function installAccessKeys({ getScope, onBlocked = () => false }) {
 
 /** Adds aria-keyshortcuts and a tooltip such as "Play (Alt+P)" to every control that has an access key. */
 export function annotateKeys(root = document) {
-  for (const el of root.querySelectorAll("[data-key],[data-bare]")) {
-    const combo = el.dataset.key ? `Alt+${el.dataset.key.toUpperCase()}` : el.dataset.bare;
+  for (const el of root.querySelectorAll("[data-key],[data-bare],[data-shiftkey]")) {
+    const combo = el.dataset.key
+      ? `Alt+${el.dataset.key.toUpperCase()}`
+      : el.dataset.shiftkey
+        ? `Alt+Shift+${el.dataset.shiftkey.toUpperCase()}`
+        : el.dataset.bare;
     el.setAttribute("aria-keyshortcuts", combo);
-    const base =
-      (el.getAttribute("data-tip") ||
-        el.getAttribute("aria-label") ||
-        el.labels?.[0]?.textContent ||
-        el.textContent ||
-        "")
-        .replace(/\s+/g, " ")
-        .trim();
+    const base = (
+      el.getAttribute("data-tip") ||
+      el.getAttribute("aria-label") ||
+      el.labels?.[0]?.textContent ||
+      el.textContent ||
+      ""
+    )
+      .replace(/\s+/g, " ")
+      .trim();
     el.title = base ? `${base} (${combo})` : combo;
   }
 }

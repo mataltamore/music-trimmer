@@ -22,6 +22,13 @@ pub struct Settings {
     pub fade_in: f64,
     pub fade_out: f64,
     pub curve: String,
+    /// Tag columns the user collapsed: "title", "artist", "album", "duration", "track".
+    pub collapsed_columns: Vec<String>,
+    /// Where the song panel sits: "right" or "bottom".
+    pub panel_dock: String,
+    /// Whether the "Trim and fade" and "Settings" sections of the panel are open.
+    pub controls_open: bool,
+    pub settings_open: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +42,10 @@ impl Default for Settings {
             fade_in: 0.0,
             fade_out: 2.0,
             curve: "qsin".into(),
+            collapsed_columns: Vec::new(),
+            panel_dock: "right".into(),
+            controls_open: false,
+            settings_open: false,
         }
     }
 }
@@ -49,6 +60,17 @@ impl Settings {
         self.sort_dir = if self.sort_dir < 0 { -1 } else { 1 };
         if !matches!(self.curve.as_str(), "qsin" | "tri" | "hsin") {
             self.curve = "qsin".into();
+        }
+        const COLS: [&str; 5] = ["title", "artist", "album", "duration", "track"];
+        let mut cols: Vec<String> = Vec::new();
+        for c in self.collapsed_columns.drain(..) {
+            if COLS.contains(&c.as_str()) && !cols.contains(&c) {
+                cols.push(c);
+            }
+        }
+        self.collapsed_columns = cols;
+        if !matches!(self.panel_dock.as_str(), "right" | "bottom") {
+            self.panel_dock = "right".into();
         }
         let ok = |v: f64| v.is_finite() && (0.0..=600.0).contains(&v);
         if !ok(self.fade_in) {
@@ -129,6 +151,10 @@ mod tests {
             fade_in: 0.5,
             fade_out: 4.0,
             curve: "hsin".into(),
+            collapsed_columns: vec!["album".into()],
+            panel_dock: "bottom".into(),
+            controls_open: true,
+            settings_open: false,
         };
         save(&p, &s).unwrap();
         assert_eq!(load(&p), s);

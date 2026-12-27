@@ -6,7 +6,8 @@ use audio::{CutRequest, CutResult, ProbeInfo, TrackEntry};
 use meta::{TagEdit, TrackMeta};
 use settings::Settings;
 use std::path::PathBuf;
-use tauri::Manager;
+use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::{Emitter, Manager};
 
 /// Tauri runs plain `fn` commands on the main thread, which would freeze the window
 /// while ffmpeg works. Everything slow goes through this helper instead.
@@ -74,11 +75,25 @@ async fn delete_file(path: String) -> Result<(), String> {
 }
 
 fn settings_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    // Windows: %APPDATA%\com.musictrimmer.app\settings.json
-    app.path()
+    // Windows: %APPDATA%\\music-trimmer\\settings.json (the folder is named after "identifier" in tauri.conf.json)
+    let file = app
+        .path()
         .app_config_dir()
         .map(|d| d.join("settings.json"))
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if !file.exists() {
+        // Earlier versions kept it in a folder named com.musictrimmer.app: bring the settings along.
+        if let Ok(base) = app.path().config_dir() {
+            let old = base.join("com.musictrimmer.app").join("settings.json");
+            if old.is_file() {
+                if let Some(dir) = file.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::copy(&old, &file);
+            }
+        }
+    }
+    Ok(file)
 }
 
 #[tauri::command]
@@ -131,10 +146,44 @@ fn reveal_in_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The standard Windows menu bar, with one menu: File.
+/// A tab in the text (for example "\tCtrl+O") shows the key on the right, like any Windows menu;
+/// the page itself handles the keys.
+fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
+    let file = SubmenuBuilder::new(app, "&File")
+        .item(&item("open_folder", "&Open folder\u{2026}\tCtrl+O")?)
+        .item(&item("change_source", "&Change source\u{2026}\tCtrl+Shift+O")?)
+        .item(&item("reload_folder", "&Reload source folder\tF5")?)
+        .separator()
+        .item(&item("devtools", "Check &HTML (developer tools)\tF12")?)
+        .item(&item("shortcuts", "&Keyboard shortcuts\tF1")?)
+        .item(&item("settings_file", "Show &settings file")?)
+        .separator()
+        .item(&PredefinedMenuItem::quit(app, Some("E&xit"))?)
+        .build()?;
+    MenuBuilder::new(app).item(&file).build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            app.set_menu(build_menu(app.handle())?)?;
+            Ok(())
+        })
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref().to_string();
+            if id == "devtools" {
+                if let Some(w) = app.get_webview_window("main") {
+                    w.open_devtools();
+                }
+            } else {
+                // everything else is done by the page
+                let _ = app.emit("menu", id);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             check_ffmpeg,
             list_audio,
