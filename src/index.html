@@ -158,10 +158,26 @@
                     Type
                   </button>
                 </th>
-                <th scope="col" data-sort="size" class="col-size num">
-                  <button type="button" class="sort-head" data-key="8" data-tip="Sort by size">
-                    Size
-                  </button>
+                <th scope="col" data-sort="size" class="col-size col-tag num">
+                  <div class="th-inner">
+                    <button
+                      type="button"
+                      class="col-toggle"
+                      aria-expanded="true"
+                      data-col="size"
+                      data-shiftkey="8"
+                      data-label="Size"
+                      data-tip="Collapse the Size column"
+                    >
+                      <span class="col-label">Size</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sort-btn"
+                      data-key="8"
+                      data-tip="Sort by size"
+                    ></button>
+                  </div>
                 </th>
               </tr>
             </thead>
@@ -180,10 +196,10 @@
                 id="dockBtn"
                 class="btn small"
                 type="button"
-                data-key="d"
+                data-key="k"
                 data-tip="Dock the editor at the bottom"
               >
-                <span id="dockLabel"><u>D</u>ock at bottom </span>
+                <span id="dockLabel">Doc<u>k</u> at bottom</span>
               </button>
               <button
                 id="closePanel"
@@ -198,18 +214,55 @@
           </header>
 
           <div class="panel-body">
-            <div class="p-info">
-              <div id="pCover" class="p-cover" aria-hidden="true"></div>
-              <dl id="pTags" class="tags"></dl>
-              <button
-                id="editTagsBtn"
-                class="btn small"
-                type="button"
-                data-key="t"
-                data-tip="Edit tags"
-              >
-                Edit <u>t</u>ags&hellip;
-              </button>
+            <div class="p-row">
+              <div class="p-info">
+                <div id="pCover" class="p-cover" aria-hidden="true"></div>
+                <div class="p-text">
+                  <dl id="pTags" class="tags"></dl>
+                  <button
+                    id="editTagsBtn"
+                    class="btn small"
+                    type="button"
+                    data-key="t"
+                    data-tip="Edit tags"
+                  >
+                    Edit <u>t</u>ags&hellip;
+                  </button>
+                </div>
+              </div>
+
+              <div class="transport">
+                <button
+                  id="playBtn"
+                  class="btn"
+                  type="button"
+                  data-key="p"
+                  data-tip="Play or pause"
+                >
+                  <u>P</u>lay
+                </button>
+                <button id="startBtn" class="btn" type="button" data-key="b" data-tip="Go to 0:00">
+                  <u>B</u>ack to start
+                </button>
+                <button
+                  id="previewBtn"
+                  class="btn"
+                  type="button"
+                  data-key="c"
+                  data-tip="Preview full cut"
+                >
+                  Preview full <u>c</u>ut
+                </button>
+                <button
+                  id="previewEndBtn"
+                  class="btn"
+                  type="button"
+                  data-key="e"
+                  data-tip="Preview only the ending"
+                >
+                  Preview only <u>e</u>nding
+                </button>
+              </div>
             </div>
 
             <div class="wave-wrap">
@@ -225,82 +278,68 @@
               </div>
             </div>
 
-            <div class="transport">
-              <button id="playBtn" class="btn" type="button" data-key="p" data-tip="Play or pause">
-                <u>P</u>lay
-              </button>
-              <button id="previewBtn" class="btn" type="button" data-key="c" data-tip="Preview cut">
-                Preview <u>c</u>ut
-              </button>
-              <button
-                id="previewEndBtn"
-                class="btn"
-                type="button"
-                data-key="e"
-                data-tip="Preview ending"
-              >
-                Preview <u>e</u>nding
-              </button>
-            </div>
-
             <details id="controlsBox" class="fold">
-              <summary data-key="m" data-tip="Show or hide the trim and fade controls">
-                <span class="fold-title"> Tri<u>m</u> and fade </span>
+              <summary data-key="a" data-tip="Show or hide start and end">
+                <span class="fold-title">St<u>a</u>rt and end</span>
                 <span id="controlsSummary" class="fold-note"></span>
               </summary>
               <div class="fold-body">
-                <fieldset class="group">
-                  <legend>Start and end</legend>
-                  <div class="trim-grid">
-                    <label for="startInput"><u>S</u>tart </label>
-                    <input
-                      id="startInput"
-                      class="time-input"
-                      type="text"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      spellcheck="false"
-                      data-key="s"
-                      data-tip="Start time"
-                    />
-                    <button
-                      id="startHere"
-                      class="btn small"
-                      type="button"
-                      data-bare="["
-                      data-tip="Set start at the playhead"
-                    >
-                      Use playhead
-                    </button>
+                <div class="trim-grid">
+                  <label for="startInput"><u>S</u>tart</label>
+                  <input
+                    id="startInput"
+                    class="time-input"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    spellcheck="false"
+                    data-key="s"
+                    data-tip="Start time"
+                  />
+                  <button
+                    id="startHere"
+                    class="btn small"
+                    type="button"
+                    data-bare="["
+                    data-tip="Set start at the playhead"
+                  >
+                    Use playhead
+                  </button>
 
-                    <label for="endInput"> E<u>n</u>d </label>
-                    <input
-                      id="endInput"
-                      class="time-input"
-                      type="text"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      spellcheck="false"
-                      data-key="n"
-                      data-tip="End time"
-                    />
-                    <button
-                      id="endHere"
-                      class="btn small"
-                      type="button"
-                      data-bare="]"
-                      data-tip="Set end at the playhead"
-                    >
-                      Use playhead
-                    </button>
-                  </div>
-                  <p id="lengthNote" class="note"></p>
-                </fieldset>
+                  <label for="endInput">E<u>n</u>d</label>
+                  <input
+                    id="endInput"
+                    class="time-input"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    spellcheck="false"
+                    data-key="n"
+                    data-tip="End time"
+                  />
+                  <button
+                    id="endHere"
+                    class="btn small"
+                    type="button"
+                    data-bare="]"
+                    data-tip="Set end at the playhead"
+                  >
+                    Use playhead
+                  </button>
+                </div>
+                <p id="lengthNote" class="note"></p>
+              </div>
+            </details>
 
-                <fieldset class="group" id="fxGroup">
-                  <legend>Fades</legend>
+            <details id="fadesBox" class="fold">
+              <summary data-key="d" data-tip="Show or hide the fades">
+                <span class="fold-title">Fa<u>d</u>es</span>
+                <span id="fadesSummary" class="fold-note"></span>
+              </summary>
+              <div class="fold-body">
+                <fieldset class="plain" id="fxGroup">
                   <div class="fx-grid">
-                    <label for="fadeIn"> Fade <u>i</u>n (seconds) </label>
+                    <label for="fadeIn">Fade <u>i</u>n (seconds)</label>
                     <input
                       id="fadeIn"
                       class="num-input"
@@ -311,7 +350,7 @@
                       data-key="i"
                       data-tip="Fade in seconds"
                     />
-                    <label for="fadeOut"> Fade <u>o</u>ut (seconds) </label>
+                    <label for="fadeOut">Fade <u>o</u>ut (seconds)</label>
                     <input
                       id="fadeOut"
                       class="num-input"
@@ -322,7 +361,7 @@
                       data-key="o"
                       data-tip="Fade out seconds"
                     />
-                    <label for="curve"> S<u>h</u>ape </label>
+                    <label for="curve">S<u>h</u>ape</label>
                     <select id="curve" data-key="h" data-tip="Fade shape">
                       <option value="qsin">Smooth (natural)</option>
                       <option value="tri">Straight line</option>
@@ -330,20 +369,12 @@
                     </select>
                   </div>
                 </fieldset>
-              </div>
-            </details>
-
-            <details id="settingsBox" class="fold">
-              <summary data-key="g" data-tip="Show or hide the settings">
-                <span class="fold-title"> Settin<u>g</u>s </span>
-              </summary>
-              <div class="fold-body">
                 <label class="check lossless">
                   <input type="checkbox" id="lossless" data-key="l" data-tip="Lossless cut" />
                   <span
                     ><u>L</u>ossless cut: keep the original sound quality, no fades. Fast, but cuts
-                    snap to the nearest audio frame.
-                  </span>
+                    snap to the nearest audio frame.</span
+                  >
                 </label>
               </div>
             </details>
@@ -533,7 +564,7 @@
     <!-- ============ Change source ============ -->
     <dialog id="sourceDlg" class="dlg" aria-labelledby="sourceTitle">
       <form method="dialog">
-        <header class="dlg-head"><h2 id="sourceTitle">Change source</h2></header>
+        <header class="dlg-head"><h2 id="sourceTitle">Quick change</h2></header>
         <div class="dlg-body">
           <p class="note first">
             Pick a folder you opened before. The app remembers your choice and opens it next time.

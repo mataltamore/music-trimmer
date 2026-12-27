@@ -153,10 +153,10 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
     let file = SubmenuBuilder::new(app, "&File")
         .item(&item("open_folder", "&Open folder\u{2026}\tCtrl+O")?)
-        .item(&item("change_source", "&Change source\u{2026}\tCtrl+Shift+O")?)
+        .item(&item("change_source", "&Quick change\u{2026}\tCtrl+Shift+O")?)
         .item(&item("reload_folder", "&Reload source folder\tF5")?)
         .separator()
-        .item(&item("devtools", "Check &HTML (developer tools)\tF12")?)
+        .item(&item("devtools", "Open &developer tools\tF12")?)
         .item(&item("shortcuts", "&Keyboard shortcuts\tF1")?)
         .item(&item("settings_file", "Show &settings file")?)
         .separator()

@@ -90,9 +90,13 @@ u {
 }
 
 .app {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   height: 100vh;
+}
+.app > .main {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* ---------- top bar ---------- */
@@ -282,7 +286,7 @@ u {
 
 .empty {
   max-width: 460px;
-  margin: 10vh auto 0;
+  margin: 10vh auto;
   padding: 0 24px;
 }
 .empty h1 {
@@ -356,7 +360,8 @@ u {
 .col-toggle::before {
   content: "\25BE";
   flex: none;
-  font-size: 10px;
+  font-size: 17px;
+  line-height: 1;
 }
 .col-toggle[aria-expanded="false"]::before {
   content: "\25B8";
@@ -367,12 +372,13 @@ u {
 }
 .sort-btn {
   flex: none;
-  min-width: 24px;
-  padding-left: 4px !important;
-  padding-right: 6px !important;
+  min-width: 30px;
+  padding: 0 6px !important;
+  font-size: 18px !important;
+  line-height: 1.1;
 }
 .sort-btn::before {
-  content: "\2195";
+  content: "\21C5";
   opacity: 0.55;
 }
 .table th[aria-sort="ascending"] .sort-btn::before {
@@ -418,7 +424,8 @@ u {
 .table.hide-artist td:nth-child(4),
 .table.hide-album td:nth-child(5),
 .table.hide-duration td:nth-child(6),
-.table.hide-track td:nth-child(7) {
+.table.hide-track td:nth-child(7),
+.table.hide-size td:nth-child(9) {
   font-size: 0;
   padding: 0;
 }
@@ -448,7 +455,7 @@ u {
   width: 56px;
 }
 .col-size {
-  width: 76px;
+  width: 96px;
 }
 .num {
   text-align: right !important;
@@ -582,14 +589,11 @@ u {
   align-content: start;
   gap: 8px;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "info" "wave" "transport" "controls" "settings" "result" "save";
+  grid-template-areas: "info" "wave" "transport" "controls" "fades" "result" "save";
 }
-.main.dock-bottom .panel-body {
-  --wave-h: clamp(80px, 16vh, 220px);
-  --cover: 56px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 16px;
-  grid-template-areas: "wave wave" "info transport" "controls settings" "result result" "save save";
+/* at the right the info and the player buttons are separate blocks (the waveform sits between them) */
+.p-row {
+  display: contents;
 }
 .p-info {
   grid-area: info;
@@ -603,26 +607,41 @@ u {
 #controlsBox {
   grid-area: controls;
 }
-#settingsBox {
-  grid-area: settings;
+#fadesBox {
+  grid-area: fades;
 }
-.result {
+.panel-body > .result {
   grid-area: result;
 }
-.save-row {
+.panel-body > .save-row {
   grid-area: save;
 }
-.main.dock-bottom .transport {
-  align-self: center;
+
+/* docked under the songs: every block is as wide as the panel */
+.main.dock-bottom .panel-body {
+  --wave-h: clamp(80px, 16vh, 220px);
+  --cover: 64px;
+  grid-template-areas: "wave" "row" "controls" "fades" "result" "save";
 }
-.main.dock-bottom #controlsBox,
-.main.dock-bottom #settingsBox {
-  align-self: start;
+.main.dock-bottom .p-row {
+  grid-area: row;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.main.dock-bottom .p-info {
+  flex: 1 1 auto;
+  max-width: 560px;
+}
+.main.dock-bottom .transport {
+  flex: none;
+  justify-content: flex-end;
 }
 
 .p-info {
   display: grid;
-  grid-template-columns: var(--cover) minmax(0, 1fr) auto;
+  grid-template-columns: var(--cover) minmax(0, 1fr);
   gap: 10px;
   align-items: start;
 }
@@ -644,6 +663,15 @@ u {
   height: 100%;
   object-fit: cover;
 }
+.p-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.p-text .btn {
+  width: 100%;
+}
 .tags {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -663,9 +691,6 @@ u {
 .tags .none {
   grid-column: 1 / -1;
   color: var(--muted);
-}
-.p-info .btn {
-  flex: none;
 }
 
 /* waveform editor */
@@ -754,19 +779,16 @@ u {
   padding: 2px 9px 9px;
 }
 
-.group {
+fieldset.plain {
   margin: 0;
-  padding: 6px 10px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
-.group legend {
-  padding: 0 5px;
-  font-weight: 600;
-}
-.group:disabled {
+fieldset.plain:disabled {
   opacity: 0.55;
 }
+
 .trim-grid {
   display: grid;
   grid-template-columns: 40px 1fr auto;
@@ -778,6 +800,14 @@ u {
   grid-template-columns: 1fr 170px;
   gap: 5px 8px;
   align-items: center;
+}
+.main.dock-bottom .trim-grid {
+  grid-template-columns: auto 150px auto auto 150px auto;
+  justify-content: start;
+}
+.main.dock-bottom .fx-grid {
+  grid-template-columns: auto 90px auto 90px auto 210px;
+  justify-content: start;
 }
 .time-input,
 .num-input,
@@ -816,12 +846,15 @@ select,
   z-index: 2;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 2px;
   margin: 0 -12px;
   padding: 7px 12px 8px;
   background: var(--surface);
   border-top: 1px solid var(--line);
+}
+.save-row .btn {
+  width: 100%;
 }
 .save-row .note {
   margin: 2px 0 0;
@@ -831,6 +864,9 @@ select,
   flex-direction: row;
   align-items: center;
   gap: 12px;
+}
+.main.dock-bottom .save-row .btn {
+  width: auto;
 }
 .main.dock-bottom .save-row .note {
   margin: 0;

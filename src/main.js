@@ -54,10 +54,10 @@ let settings = {
   fadeIn: 0,
   fadeOut: 2,
   curve: "qsin",
-  collapsedColumns: [],
+  collapsedColumns: ["duration", "track", "size"],
   panelDock: "right",
   controlsOpen: false,
-  settingsOpen: false,
+  fadesOpen: false,
 };
 /** path -> { size, modified, meta }: tags are only re-read when a file changed. */
 const metaCache = new Map();
@@ -287,14 +287,21 @@ function renderList({ freshPath = null } = {}) {
   fixTabStop();
 
   for (const th of document.querySelectorAll("th[data-sort]")) {
-    th.setAttribute(
-      "aria-sort",
-      th.dataset.sort === state.sort.key
-        ? state.sort.dir === 1
-          ? "ascending"
-          : "descending"
-        : "none"
-    );
+    const key = th.dataset.sort;
+    const now =
+      key === state.sort.key ? (state.sort.dir === 1 ? "ascending" : "descending") : "none";
+    th.setAttribute("aria-sort", now);
+    const btn = th.querySelector(".sort-btn, .sort-head");
+    const what = (btn.dataset.what ||= btn.dataset.tip.replace(/^Sort by /, ""));
+    btn.dataset.tip =
+      key === "name"
+        ? `Sort by ${what} (${now === "ascending" ? "now A to Z, click for Z to A" : "now Z to A, click for A to Z"})`
+        : now === "none"
+          ? `Sort by ${what}, ascending`
+          : now === "ascending"
+            ? `Sorted by ${what}, ascending. Click for descending`
+            : `Sorted by ${what}, descending. Click to stop sorting`;
+    annotateKeys(th);
   }
   if (!noFolder) {
     const total = state.tracks.length;
@@ -719,7 +726,7 @@ function afterDelete(track) {
 }
 
 // ---------------------------------------------------------------------------
-// Change source
+// Quick change
 // ---------------------------------------------------------------------------
 async function openSourceDialog() {
   renderSourceList();
@@ -799,15 +806,18 @@ const SHORTCUTS = [
     [
       ["Alt+F", "Open the File menu (then the underlined letter)"],
       ["Ctrl+O", "Open folder"],
-      ["Ctrl+Shift+O", "Change source"],
+      ["Ctrl+Shift+O", "Quick change: pick one of your recent folders"],
       ["F5 or Ctrl+R", "Reload source folder"],
-      ["F12", "Check HTML (developer tools)"],
+      ["F12", "Open developer tools"],
       ["Alt+R or Ctrl+F", "Filter the list (Esc clears it)"],
       ["Alt+U", "Include subfolders on or off"],
-      ["Alt+1 to Alt+8", "Sort by file name, title, artist, album, time, track, type, size"],
       [
-        "Alt+Shift+2 to Alt+Shift+6",
-        "Collapse or expand the title, artist, album, time and track columns",
+        "Alt+1 to Alt+8",
+        "Sort by file name, title, artist, album, time, track, type, size (again: descending, again: no sorting)",
+      ],
+      [
+        "Alt+Shift+2 to Alt+Shift+6 and Alt+Shift+8",
+        "Collapse or expand the title, artist, album, time, track and size columns",
       ],
       ["F1", "Show this list"],
     ],
@@ -826,11 +836,12 @@ const SHORTCUTS = [
     "Song panel",
     [
       ["Space or Alt+P", "Play or pause"],
-      ["Alt+C", "Preview cut"],
-      ["Alt+E", "Preview ending"],
-      ["Alt+D", "Dock the panel at the bottom or at the right"],
-      ["Alt+M", "Show or hide Trim and fade"],
-      ["Alt+G", "Show or hide Settings"],
+      ["Alt+C", "Preview full cut"],
+      ["Alt+E", "Preview only ending"],
+      ["Alt+K", "Dock the panel at the bottom or at the right"],
+      ["Alt+B", "Back to the start of the song"],
+      ["Alt+A", "Show or hide Start and end"],
+      ["Alt+D", "Show or hide Fades"],
       ["Alt+S", "Start time"],
       ["Alt+N", "End time"],
       ["[ and ]", "Set start or end at the playhead"],
@@ -1018,8 +1029,6 @@ function renderPanelTags() {
   const dl = $("pTags");
   dl.replaceChildren();
   for (const [k, v] of rows) if (v) dl.append(h("dt", {}, k), h("dd", {}, String(v)));
-  if (useMeta ? m.hasCover : ed.info.hasCover)
-    dl.append(h("dt", {}, "Cover"), h("dd", {}, "embedded picture"));
   if (!dl.children.length) dl.append(h("dd", { class: "none" }, "This file has no tags."));
 }
 
@@ -1028,6 +1037,7 @@ function setControlsEnabled(on) {
     "playBtn",
     "previewBtn",
     "previewEndBtn",
+    "startBtn",
     "startInput",
     "endInput",
     "startHere",
@@ -1075,20 +1085,27 @@ function updateFxState() {
   drawWave();
 }
 
-/** One line shown next to "Trim and fade" so the section can stay folded. */
+/** One line next to each folded section ("Start and end", "Fades"), so the sections can stay closed. */
 function updateSummary() {
   const ed = state.editing;
-  const box = $("controlsSummary");
-  if (!ed?.info) return void (box.textContent = "");
+  if (!ed?.info) {
+    $("controlsSummary").textContent = "";
+    $("fadesSummary").textContent = "";
+    return;
+  }
   const short = (t) => fmtTime(t).replace(/\.?0+$/, "");
   const whole = ed.start <= 0.0005 && ed.end >= ed.info.duration - 0.0005;
-  const parts = [whole ? "whole song" : `${short(ed.start)} to ${short(ed.end)}`];
-  if ($("lossless").checked) parts.push("lossless");
-  else {
-    if (num($("fadeIn")) > 0) parts.push(`fade in ${num($("fadeIn"))} s`);
-    if (num($("fadeOut")) > 0) parts.push(`fade out ${num($("fadeOut"))} s`);
-  }
-  box.textContent = parts.join(", ");
+  $("controlsSummary").textContent = whole
+    ? "whole song"
+    : `${short(ed.start)} to ${short(ed.end)}`;
+  const fades = [];
+  if (num($("fadeIn")) > 0) fades.push(`in ${num($("fadeIn"))} s`);
+  if (num($("fadeOut")) > 0) fades.push(`out ${num($("fadeOut"))} s`);
+  $("fadesSummary").textContent = $("lossless").checked
+    ? "lossless cut, no fades"
+    : fades.length
+      ? `fade ${fades.join(", ")}`
+      : "no fades";
 }
 
 /** Mirrors unique_output_path() in audio.rs so the hint shows the real name in nearly every case. */
@@ -1388,6 +1405,12 @@ function togglePlay() {
   } else audio.pause();
 }
 $("playBtn").addEventListener("click", togglePlay);
+$("startBtn").addEventListener("click", () => {
+  previewing = null;
+  audio.volume = 1;
+  audio.currentTime = 0;
+  drawWave();
+});
 $("previewBtn").addEventListener("click", () => playFrom(state.editing.start, state.editing.end));
 $("previewEndBtn").addEventListener("click", () => {
   const ed = state.editing;
@@ -1514,9 +1537,13 @@ $("filter").addEventListener("keydown", (ev) => {
     renderList();
   }
 });
-// --- sorting: a button in every column header ---
+// --- sorting: a button in every column header (ascending, descending, none) ---
 function setSort(key) {
-  state.sort = { key, dir: state.sort.key === key ? -state.sort.dir : 1 };
+  const here = state.sort.key === key;
+  if (key === "name") state.sort = { key, dir: here ? -state.sort.dir : 1 };
+  else if (!here) state.sort = { key, dir: 1 };
+  else if (state.sort.dir === 1) state.sort = { key, dir: -1 };
+  else state.sort = { key: "name", dir: 1 }; // third click: no sorting, which means by file name
   settings.sortKey = state.sort.key;
   settings.sortDir = state.sort.dir;
   persist();
@@ -1528,8 +1555,8 @@ for (const th of document.querySelectorAll("th[data-sort]")) {
   );
 }
 
-// --- collapsing the tag columns: click the column name ---
-const TAG_COLUMNS = ["title", "artist", "album", "duration", "track"];
+// --- collapsing columns: click the column name ---
+const TAG_COLUMNS = ["title", "artist", "album", "duration", "track", "size"];
 function applyColumns() {
   const collapsed = new Set(settings.collapsedColumns);
   for (const col of TAG_COLUMNS) {
@@ -1558,7 +1585,7 @@ for (const btn of document.querySelectorAll(".col-toggle")) {
 function applyDock() {
   const bottom = settings.panelDock === "bottom";
   $("main").classList.toggle("dock-bottom", bottom);
-  $("dockLabel").replaceChildren(h("u", {}, "D"), bottom ? "ock at right" : "ock at bottom");
+  $("dockLabel").replaceChildren("Doc", h("u", {}, "k"), bottom ? " at right" : " at bottom");
   $("dockBtn").dataset.tip = bottom
     ? "Dock the editor at the right"
     : "Dock the editor at the bottom";
@@ -1574,7 +1601,7 @@ $("dockBtn").addEventListener("click", () => {
 // --- the folding sections remember whether they were open ---
 for (const [id, key] of [
   ["controlsBox", "controlsOpen"],
-  ["settingsBox", "settingsOpen"],
+  ["fadesBox", "fadesOpen"],
 ]) {
   $(id).addEventListener("toggle", () => {
     if (settings[key] === $(id).open) return;
@@ -1683,14 +1710,14 @@ annotateKeys(document);
   state.sort = { key: settings.sortKey, dir: settings.sortDir };
   $("recursive").checked = settings.includeSubfolders;
   $("controlsBox").open = !!settings.controlsOpen;
-  $("settingsBox").open = !!settings.settingsOpen;
+  $("fadesBox").open = !!settings.fadesOpen;
   applyColumns();
   applyDock();
   setPlayLabel(false);
   if (settings.sourceFolder) {
     if (!(await loadFolder(settings.sourceFolder))) {
       showBanner(
-        `Your music folder \u201c${settings.sourceFolder}\u201d could not be opened. Check that it still exists, or choose another one from File > Change source.`
+        `Your music folder \u201c${settings.sourceFolder}\u201d could not be opened. Check that it still exists, or choose another one from File > Quick change.`
       );
     }
   }
