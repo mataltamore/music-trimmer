@@ -53,7 +53,7 @@ npm run build      # makes an installer in src-tauri\target\release\bundle
 - Rows are compact so more songs fit on screen.
 - Drag the edge of the panel that faces the song list to **resize** it (the width at the right, the height at the bottom). With the edge focused, the arrow keys do the same (Shift for bigger steps), and a double-click resets it. The size is remembered.
 - In the panel, the cover is shown as a square on the left of the tags, with the **Edit tags** and **Show in folder** buttons under them (Show in folder selects the original song in Explorer).
-  The buttons Play, Preview only ending, Preview full cut and Back to start sit with the waveform.
+  The buttons Play, Preview only ending, Preview full cut and Back to start have an icon each; at the bottom they are four equal squares as tall as the info block, at the right they are two rows of two.
   **Start and end** and **Fades** (with the lossless cut checkbox) are two folded sections; each shows a one-line summary
   while closed, and stays open or closed the way you leave it.
 - In every window the confirming button is on the right (Save tags, Delete, Browse) and Cancel or Close is on the left.

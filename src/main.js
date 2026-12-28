@@ -913,7 +913,10 @@ const num = (input) => {
 };
 
 function setPlayLabel(playing) {
-  $("playBtn").replaceChildren(h("u", {}, "P"), playing ? "ause" : "lay");
+  $("playBtn").replaceChildren(
+    h("span", { class: `ico ico-${playing ? "pause" : "play"}`, "aria-hidden": "true" }),
+    h("span", { class: "lbl" }, h("u", {}, "P"), playing ? "ause" : "lay")
+  );
 }
 
 function releaseAudio(path) {
@@ -1576,7 +1579,7 @@ for (const btn of document.querySelectorAll(".col-toggle")) {
 }
 
 // The cover is a square as tall as the tags and the Edit tags button (in both layouts).
-const infoBox = document.querySelector(".p-info");
+const infoBox = document.querySelector(".p-row"); // --cover is inherited by the cover and the player buttons
 function fitCover() {
   const hgt = Math.ceil($("pTags").parentElement.getBoundingClientRect().height);
   if (hgt > 0) infoBox.style.setProperty("--cover", `${Math.max(56, hgt)}px`);
