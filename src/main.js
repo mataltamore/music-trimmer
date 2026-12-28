@@ -57,6 +57,8 @@ let settings = {
   collapsedColumns: ["duration", "track", "size"],
   panelDock: "right",
   controlsOpen: false,
+  panelWidth: 420,
+  panelHeight: 0,
   fadesOpen: false,
 };
 /** path -> { size, modified, meta }: tags are only re-read when a file changed. */
@@ -241,6 +243,7 @@ function rowCells(t) {
     h("td", { class: "muted num" }, fmtTrack(m)),
     h("td", { class: "muted" }, t.ext),
     h("td", { class: "muted num" }, fmtSize(t.size)),
+    h("td", { class: "cell-fill", "aria-hidden": "true" }), // takes the free width at the right
   ];
 }
 
@@ -273,8 +276,6 @@ function renderList({ freshPath = null } = {}) {
   $("table").hidden = noFolder || noMusic;
   if (noMusic) {
     $("emptyTitle").textContent = "No music found here";
-    $("emptyText").textContent =
-      "This folder has no audio files (mp3, opus, ogg, m4a, flac, wav and more). Try another folder, or tick \u201cInclude subfolders\u201d.";
   }
 
   rowsEl.replaceChildren();
@@ -537,20 +538,20 @@ function renderTagCover() {
   let note;
   if (c.coverAction === "remove") {
     box.textContent = "No cover";
-    note = "The cover is removed when you save.";
+    note = "Will be removed";
   } else if (c.coverAction === "replace") {
     if (c.cover) box.append(h("img", { src: c.cover, alt: "" }));
     else box.textContent = "New cover";
-    note = `New cover: ${fileName(c.coverPath)}. It is saved with the tags.`;
+    note = fileName(c.coverPath);
   } else if (c.cover) {
     box.append(h("img", { src: c.cover, alt: "" }));
-    note = "Current cover.";
+    note = "";
   } else if (c.hasCover) {
     box.textContent = "Cover";
-    note = "This song has a cover that cannot be previewed.";
+    note = "No preview";
   } else {
     box.textContent = "No cover";
-    note = "This song has no cover.";
+    note = "";
   }
   $("tagCoverNote").textContent = note;
   $("coverRemove").disabled =
@@ -816,8 +817,8 @@ const SHORTCUTS = [
         "Sort by file name, title, artist, album, time, track, type, size (again: descending, again: no sorting)",
       ],
       [
-        "Alt+Shift+2 to Alt+Shift+6 and Alt+Shift+8",
-        "Collapse or expand the title, artist, album, time, track and size columns",
+        "Alt+Shift+2 to Alt+Shift+8",
+        "Collapse or expand the title, artist, album, time, track, type and size columns",
       ],
       ["F1", "Show this list"],
     ],
@@ -851,6 +852,7 @@ const SHORTCUTS = [
       ["Alt+L", "Lossless cut on or off"],
       ["Ctrl+S or Alt+V", "Save edited copy"],
       ["Alt+T", "Edit tags"],
+      ["Alt+W", "Show the song in its folder"],
       ["Esc or Alt+X", "Close the panel"],
     ],
   ],
@@ -1072,20 +1074,18 @@ function updateFxState() {
   $("fxGroup").disabled = lossless;
   const supported = canReencode(ed.info.codec);
   $("saveHint").textContent = supported
-    ? `Saved next to the original as \u201c${predictName(ed.track)}\u201d. The original stays as it is.`
-    : `Fades are not available for ${ed.info.codec} files. The cut is lossless.`;
+    ? predictName(ed.track)
+    : `${predictName(ed.track)} (lossless, no fades for ${ed.info.codec})`;
   const noop =
     ed.start <= 0.0005 &&
     ed.end >= ed.info.duration - 0.0005 &&
     (lossless || (num($("fadeIn")) === 0 && num($("fadeOut")) === 0));
   $("saveBtn").disabled = noop;
-  if (noop && supported)
-    $("saveHint").textContent = "Move the handles or add a fade to make a change.";
   updateSummary();
   drawWave();
 }
 
-/** One line next to each folded section ("Start and end", "Fades"), so the sections can stay closed. */
+/** What differs from the default, next to each folded section ("Start and end", "Fades"), so the sections can stay closed. */
 function updateSummary() {
   const ed = state.editing;
   if (!ed?.info) {
@@ -1095,17 +1095,11 @@ function updateSummary() {
   }
   const short = (t) => fmtTime(t).replace(/\.?0+$/, "");
   const whole = ed.start <= 0.0005 && ed.end >= ed.info.duration - 0.0005;
-  $("controlsSummary").textContent = whole
-    ? "whole song"
-    : `${short(ed.start)} to ${short(ed.end)}`;
+  $("controlsSummary").textContent = whole ? "" : `${short(ed.start)} to ${short(ed.end)}`;
   const fades = [];
   if (num($("fadeIn")) > 0) fades.push(`in ${num($("fadeIn"))} s`);
   if (num($("fadeOut")) > 0) fades.push(`out ${num($("fadeOut"))} s`);
-  $("fadesSummary").textContent = $("lossless").checked
-    ? "lossless cut, no fades"
-    : fades.length
-      ? `fade ${fades.join(", ")}`
-      : "no fades";
+  $("fadesSummary").textContent = $("lossless").checked ? "lossless" : fades.join(", ");
 }
 
 /** Mirrors unique_output_path() in audio.rs so the hint shows the real name in nearly every case. */
@@ -1150,8 +1144,8 @@ function syncInputs() {
   const removed = ed.info.duration - len;
   $("lengthNote").textContent =
     removed < 0.0005
-      ? `The whole song is kept (${fmtTime(len)}).`
-      : `New length ${fmtTime(len)}. Removing ${fmtTime(removed)}.`;
+      ? `Length ${fmtTime(len)}`
+      : `Length ${fmtTime(len)}, removing ${fmtTime(removed)}`;
 }
 
 function bindTimeInput(input, apply) {
@@ -1173,8 +1167,7 @@ const MAX_DECODE_BYTES = 90 * 1024 * 1024;
 async function loadWaveform(track, token) {
   const note = $("waveNote");
   if (track.size > MAX_DECODE_BYTES) {
-    note.textContent =
-      "This file is large, so the waveform is skipped. Use the time boxes or the playhead buttons to set the cut.";
+    note.textContent = "Waveform skipped (large file)";
     note.hidden = false;
     return;
   }
@@ -1405,6 +1398,10 @@ function togglePlay() {
   } else audio.pause();
 }
 $("playBtn").addEventListener("click", togglePlay);
+$("showBtn").addEventListener("click", () => {
+  if (state.editing)
+    invoke("reveal_in_folder", { path: state.editing.path }).catch((e) => setStatus(String(e)));
+});
 $("startBtn").addEventListener("click", () => {
   previewing = null;
   audio.volume = 1;
@@ -1429,33 +1426,12 @@ function showResult({ error, warning, name, output }) {
       h("pre", {}, error)
     );
   } else {
-    box.append(
-      h(
-        "p",
-        {},
-        h("span", { class: "ok-title" }, "Saved. "),
-        `Your edited copy is \u201c${name}\u201d.`
-      )
-    );
+    box.append(h("p", {}, h("span", { class: "ok-title" }, "Saved "), `\u201c${name}\u201d`));
     if (warning) box.append(h("p", { class: "warn" }, warning));
     box.append(
       h(
         "div",
         { class: "actions" },
-        h(
-          "button",
-          {
-            class: "btn small",
-            type: "button",
-            "data-key": "w",
-            "data-tip": "Show in folder",
-            onclick: () =>
-              invoke("reveal_in_folder", { path: output }).catch((e) => setStatus(String(e))),
-          },
-          "Sho",
-          h("u", {}, "w"),
-          " in folder"
-        ),
         h(
           "button",
           {
@@ -1556,7 +1532,20 @@ for (const th of document.querySelectorAll("th[data-sort]")) {
 }
 
 // --- collapsing columns: click the column name ---
-const TAG_COLUMNS = ["title", "artist", "album", "duration", "track", "size"];
+const TAG_COLUMNS = ["title", "artist", "album", "duration", "track", "ext", "size"];
+// Column widths in pixels (keep in sync with .col-* in style.css). An empty last column takes the
+// free width, so collapsing a column never resizes the others; only the ones after it move left.
+const COLUMN_WIDTH = {
+  title: 170,
+  artist: 130,
+  album: 150,
+  duration: 100,
+  track: 100,
+  ext: 100,
+  size: 100,
+};
+const COLLAPSED_WIDTH = 12;
+const FIXED_WIDTH = 44 + 220; // the cover column and the file name column (26% of the table, at least 220)
 function applyColumns() {
   const collapsed = new Set(settings.collapsedColumns);
   for (const col of TAG_COLUMNS) {
@@ -1569,6 +1558,11 @@ function applyColumns() {
     btn.dataset.tip = `${is ? "Expand" : "Collapse"} the ${btn.dataset.label} column`;
     annotateKeys(th);
   }
+  const total = TAG_COLUMNS.reduce(
+    (sum, col) => sum + (collapsed.has(col) ? COLLAPSED_WIDTH : COLUMN_WIDTH[col]),
+    FIXED_WIDTH
+  );
+  $("table").style.minWidth = `${total}px`;
 }
 for (const btn of document.querySelectorAll(".col-toggle")) {
   btn.addEventListener("click", () => {
@@ -1581,20 +1575,79 @@ for (const btn of document.querySelectorAll(".col-toggle")) {
   });
 }
 
-// In the bottom layout the cover is a square as tall as the tags and the Edit tags button.
+// The cover is a square as tall as the tags and the Edit tags button (in both layouts).
 const infoBox = document.querySelector(".p-info");
 function fitCover() {
-  const bottom = settings.panelDock === "bottom";
   const hgt = Math.ceil($("pTags").parentElement.getBoundingClientRect().height);
-  if (bottom && hgt > 0) infoBox.style.setProperty("--cover", `${Math.max(56, hgt)}px`);
+  if (hgt > 0) infoBox.style.setProperty("--cover", `${Math.max(56, hgt)}px`);
   else infoBox.style.removeProperty("--cover");
 }
 new ResizeObserver(fitCover).observe($("pTags").parentElement);
+
+// --- resizing the panel: drag the edge facing the songs (or use the arrow keys) ---
+const PANEL_MIN_WIDTH = 300;
+const PANEL_MIN_HEIGHT = 200;
+function applyPanelSize() {
+  const main = $("main");
+  main.style.setProperty("--panel-w", `${settings.panelWidth}px`);
+  if (settings.panelHeight > 0) main.style.setProperty("--panel-h", `${settings.panelHeight}px`);
+  else main.style.removeProperty("--panel-h");
+}
+function setPanelSize(px) {
+  const box = $("main").getBoundingClientRect();
+  if (settings.panelDock === "bottom") {
+    settings.panelHeight = Math.round(Math.min(Math.max(px, PANEL_MIN_HEIGHT), box.height - 90));
+  } else {
+    settings.panelWidth = Math.round(Math.min(Math.max(px, PANEL_MIN_WIDTH), box.width - 240));
+  }
+  applyPanelSize();
+  drawWave();
+}
+const splitter = $("splitter");
+splitter.addEventListener("pointerdown", (ev) => {
+  ev.preventDefault();
+  splitter.setPointerCapture(ev.pointerId);
+  splitter.classList.add("active");
+});
+splitter.addEventListener("pointermove", (ev) => {
+  if (!splitter.classList.contains("active")) return;
+  const box = $("main").getBoundingClientRect();
+  setPanelSize(settings.panelDock === "bottom" ? box.bottom - ev.clientY : box.right - ev.clientX);
+});
+const endSplitDrag = () => {
+  if (!splitter.classList.contains("active")) return;
+  splitter.classList.remove("active");
+  persist();
+};
+splitter.addEventListener("pointerup", endSplitDrag);
+splitter.addEventListener("pointercancel", endSplitDrag);
+splitter.addEventListener("dblclick", () => {
+  settings.panelWidth = 420;
+  settings.panelHeight = 0;
+  applyPanelSize();
+  persist();
+  drawWave();
+});
+splitter.addEventListener("keydown", (ev) => {
+  const bottom = settings.panelDock === "bottom";
+  const grow = bottom ? "ArrowUp" : "ArrowLeft";
+  const shrink = bottom ? "ArrowDown" : "ArrowRight";
+  if (ev.key !== grow && ev.key !== shrink) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const step = ev.shiftKey ? 96 : 24;
+  const now = bottom
+    ? $("panel").getBoundingClientRect().height
+    : $("panel").getBoundingClientRect().width;
+  setPanelSize(now + (ev.key === grow ? step : -step));
+  persist();
+});
 
 // --- where the song panel sits: at the right, or under the songs ---
 function applyDock() {
   const bottom = settings.panelDock === "bottom";
   $("main").classList.toggle("dock-bottom", bottom);
+  splitter.setAttribute("aria-orientation", bottom ? "horizontal" : "vertical");
   $("dockLabel").replaceChildren("Doc", h("u", {}, "k"), bottom ? " at right" : " at bottom");
   $("dockBtn").dataset.tip = bottom
     ? "Dock the editor at the right"
@@ -1724,6 +1777,7 @@ annotateKeys(document);
   $("fadesBox").open = !!settings.fadesOpen;
   applyColumns();
   applyDock();
+  applyPanelSize();
   setPlayLabel(false);
   if (settings.sourceFolder) {
     if (!(await loadFolder(settings.sourceFolder))) {

@@ -22,12 +22,15 @@ pub struct Settings {
     pub fade_in: f64,
     pub fade_out: f64,
     pub curve: String,
-    /// Columns the user collapsed (time, track and size start collapsed): "title", "artist", "album", "duration", "track", "size".
+    /// Columns the user collapsed (time, track and size start collapsed): "title", "artist", "album", "duration", "track", "ext", "size".
     pub collapsed_columns: Vec<String>,
     /// Where the song panel sits: "right" or "bottom".
     pub panel_dock: String,
     /// Whether the "Start and end" and "Fades" sections of the panel are open.
     pub controls_open: bool,
+    /// Size of the song panel in pixels: its width at the right, its height at the bottom (0 = automatic).
+    pub panel_width: u32,
+    pub panel_height: u32,
     pub fades_open: bool,
 }
 
@@ -45,6 +48,8 @@ impl Default for Settings {
             collapsed_columns: vec!["duration".into(), "track".into(), "size".into()],
             panel_dock: "right".into(),
             controls_open: false,
+            panel_width: 420,
+            panel_height: 0,
             fades_open: false,
         }
     }
@@ -61,7 +66,7 @@ impl Settings {
         if !matches!(self.curve.as_str(), "qsin" | "tri" | "hsin") {
             self.curve = "qsin".into();
         }
-        const COLS: [&str; 6] = ["title", "artist", "album", "duration", "track", "size"];
+        const COLS: [&str; 7] = ["title", "artist", "album", "duration", "track", "ext", "size"];
         let mut cols: Vec<String> = Vec::new();
         for c in self.collapsed_columns.drain(..) {
             if COLS.contains(&c.as_str()) && !cols.contains(&c) {
@@ -69,6 +74,10 @@ impl Settings {
             }
         }
         self.collapsed_columns = cols;
+        self.panel_width = self.panel_width.clamp(280, 1400);
+        if self.panel_height != 0 {
+            self.panel_height = self.panel_height.clamp(160, 2000);
+        }
         if !matches!(self.panel_dock.as_str(), "right" | "bottom") {
             self.panel_dock = "right".into();
         }
@@ -154,6 +163,8 @@ mod tests {
             collapsed_columns: vec!["album".into()],
             panel_dock: "bottom".into(),
             controls_open: true,
+            panel_width: 500,
+            panel_height: 300,
             fades_open: false,
         };
         save(&p, &s).unwrap();

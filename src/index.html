@@ -14,7 +14,6 @@
           id="filter"
           class="search"
           type="search"
-          placeholder="Name, title, artist or album"
           data-key="r"
           data-tip="Filter songs"
           disabled
@@ -32,10 +31,6 @@
         <section class="library" aria-label="Songs">
           <div id="empty" class="empty">
             <h1 id="emptyTitle">Pick a folder to start</h1>
-            <p id="emptyText">
-              Open a folder with your music. Right-click a song to edit its tags, trim it, add a
-              fade or delete it. Trimming never changes your original file.
-            </p>
             <button id="emptyOpenBtn" class="btn primary" type="button">Open folder</button>
           </div>
 
@@ -160,11 +155,24 @@
                     ></button>
                   </div>
                 </th>
-                <th scope="col" data-sort="ext" class="col-type">
+                <th scope="col" data-sort="ext" class="col-type col-tag">
                   <div class="th-inner">
-                    <button type="button" class="sort-head" data-key="7" data-tip="Sort by type">
-                      <span class="col-label">Type</span>
-                    </button>
+                    <button
+                      type="button"
+                      class="col-toggle"
+                      aria-expanded="true"
+                      data-col="ext"
+                      data-shiftkey="7"
+                      data-label="Type"
+                      data-tip="Collapse the Type column"
+                    >
+                      <span class="col-label">Type</span></button
+                    ><button
+                      type="button"
+                      class="sort-btn"
+                      data-key="7"
+                      data-tip="Sort by type"
+                    ></button>
                   </div>
                 </th>
                 <th scope="col" data-sort="size" class="col-size col-tag num">
@@ -188,6 +196,7 @@
                     ></button>
                   </div>
                 </th>
+                <th class="col-fill" aria-hidden="true"></th>
               </tr>
             </thead>
             <tbody id="rows"></tbody>
@@ -195,6 +204,15 @@
         </section>
 
         <aside id="panel" class="panel" aria-label="Trim and fade" hidden>
+          <div
+            id="splitter"
+            class="splitter"
+            role="separator"
+            tabindex="0"
+            aria-orientation="vertical"
+            aria-label="Resize the editor"
+            data-tip="Resize the editor. Drag, or use the arrow keys. Double-click to reset"
+          ></div>
           <header class="panel-head">
             <div class="panel-title">
               <h2 id="pName"></h2>
@@ -228,15 +246,25 @@
                 <div id="pCover" class="p-cover" aria-hidden="true"></div>
                 <div class="p-text">
                   <dl id="pTags" class="tags"></dl>
-                  <button
-                    id="editTagsBtn"
-                    class="btn small"
-                    type="button"
-                    data-key="t"
-                    data-tip="Edit tags"
-                  >
-                    Edit <u>t</u>ags&hellip;
-                  </button>
+                  <div class="p-actions">
+                    <button
+                      id="editTagsBtn"
+                      class="btn small"
+                      type="button"
+                      data-key="t"
+                      data-tip="Edit tags"
+                    >
+                      Edit <u>t</u>ags&hellip;</button
+                    ><button
+                      id="showBtn"
+                      class="btn small"
+                      type="button"
+                      data-key="w"
+                      data-tip="Show in folder"
+                    >
+                      Sho<u>w</u> in folder
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -380,10 +408,7 @@
                 </fieldset>
                 <label class="check lossless">
                   <input type="checkbox" id="lossless" data-key="l" data-tip="Lossless cut" />
-                  <span
-                    ><u>L</u>ossless cut: keep the original sound quality, no fades. Fast, but cuts
-                    snap to the nearest audio frame.</span
-                  >
+                  <span><u>L</u>ossless cut</span>
                 </label>
               </div>
             </details>
@@ -549,7 +574,7 @@
         <header class="dlg-head"><h2 id="confirmTitle">Delete this song?</h2></header>
         <div class="dlg-body">
           <p id="confirmName" class="strong"></p>
-          <p id="confirmText">The song moves to the Recycle Bin. You can restore it from there.</p>
+          <p id="confirmText">Move it to the Recycle Bin?</p>
           <p id="confirmError" class="form-error" role="alert" hidden></p>
         </div>
         <footer class="dlg-actions">
@@ -575,11 +600,8 @@
       <form method="dialog">
         <header class="dlg-head"><h2 id="sourceTitle">Quick change</h2></header>
         <div class="dlg-body">
-          <p class="note first">
-            Pick a folder you opened before. The app remembers your choice and opens it next time.
-          </p>
           <ul id="sourceList" class="source-list"></ul>
-          <p id="sourceEmpty" class="note" hidden>No folders yet. Use Browse to choose one.</p>
+          <p id="sourceEmpty" class="note" hidden>No folders yet.</p>
         </div>
         <footer class="dlg-actions">
           <button id="sourceClose" class="btn" type="button" data-key="c" data-tip="Close">

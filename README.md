@@ -48,10 +48,11 @@ npm run build      # makes an installer in src-tauri\target\release\bundle
 
 ## The song list and the panel
 
-- Click the **name** of Title, Artist, Album, Time, Track or Size to **collapse** that column to a thin strip, and click again to expand it.
+- Click the **name** of Title, Artist, Album, Time, Track, Type or Size to **collapse** that column to a 12 px strip (click the strip to expand it again). Columns before it stay where they are; the ones after it move left. The sort button of Type is Alt+7, and Alt+Shift+7 collapses it.
   The small arrow button next to the name **sorts** by that column. Time, Track and Size start collapsed; click their name to show them. Each sort button goes ascending, then descending, then back to no sorting (which means by file name). File name and Type sort when you click their name.
 - Rows are compact so more songs fit on screen.
-- In the panel, the cover is shown as a square on the left of the tags, with the **Edit tags** button under them.
+- Drag the edge of the panel that faces the song list to **resize** it (the width at the right, the height at the bottom). With the edge focused, the arrow keys do the same (Shift for bigger steps), and a double-click resets it. The size is remembered.
+- In the panel, the cover is shown as a square on the left of the tags, with the **Edit tags** and **Show in folder** buttons under them (Show in folder selects the original song in Explorer).
   The buttons Play, Preview only ending, Preview full cut and Back to start sit with the waveform.
   **Start and end** and **Fades** (with the lossless cut checkbox) are two folded sections; each shows a one-line summary
   while closed, and stays open or closed the way you leave it.
@@ -63,13 +64,13 @@ Every option has a key. The underlined letter is the key: **Alt + that letter**.
 
 | Where      | Keys                                                                                                                                                                                                                                                                                                                                                                 |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Everywhere | Alt+F File menu, Ctrl+O open folder, Ctrl+Shift+O change source, F5 reload, F12 check HTML, Alt+R or Ctrl+F filter (Esc clears), Alt+U subfolders, Alt+1 to Alt+8 sort by column, Alt+Shift+2 to 6 and Alt+Shift+8 collapse or expand a tag column                                                                                                                   |
+| Everywhere | Alt+F File menu, Ctrl+O open folder, Ctrl+Shift+O change source, F5 reload, F12 check HTML, Alt+R or Ctrl+F filter (Esc clears), Alt+U subfolders, Alt+1 to Alt+8 sort by column, Alt+Shift+2 to 8 collapse or expand a tag column                                                                                                                                   |
 | Song list  | Up/Down/Home/End/PageUp/PageDown move, Enter trim and fade, F2 edit tags, Delete delete, Menu key or Shift+F10 song menu                                                                                                                                                                                                                                             |
 | Trim panel | Space or Alt+P play, Alt+C preview full cut, Alt+E preview only ending, Alt+K dock bottom or right, Alt+B back to start, Alt+A Start and end section, Alt+D Fades section, Alt+S start, Alt+N end, [ and ] set start/end at the playhead, Alt+I fade in, Alt+O fade out, Alt+H shape, Alt+L lossless, Ctrl+S or Alt+V save copy, Alt+T edit tags, Esc or Alt+X close |
 | Edit tags  | Alt+T title, A artist, R album artist, B album, Y year, K track, O track total, D disc, F disc total, G genre, M comment, H change cover, V remove cover, Enter or Alt+S save, Esc or Alt+C cancel                                                                                                                                                                   |
 | Menus      | press the underlined letter, or arrows and Enter, Esc closes                                                                                                                                                                                                                                                                                                         |
 
-The only controls without an underlined letter are the round close button of the panel (Alt+X) and the column name buttons (Alt+Shift+2 to 6 and 8). Both show their key in the tooltip.
+The only controls without an underlined letter are the round close button of the panel (Alt+X) and the column name buttons (Alt+Shift+2 to 8). Both show their key in the tooltip.
 
 ## Tags, covers and lossless cuts
 

@@ -19,6 +19,7 @@
   --wave-in: #16212b;
   --wave-out: #9aa8b5;
   --shadow: 0 8px 28px rgba(15, 25, 35, 0.22);
+  --gap: 6px; /* the one spacing unit of the table: cell padding, header padding and gaps */
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
@@ -270,12 +271,21 @@ u {
   min-height: 0;
 }
 .main.has-panel {
-  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-columns: minmax(0, 1fr) var(--panel-w, 420px);
 }
 /* docked under the songs: the waveform gets the whole width */
 .main.has-panel.dock-bottom {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(110px, 1fr) clamp(320px, 68vh, 660px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.main.dock-bottom .library {
+  flex: 1 1 0;
+  min-height: 90px;
+}
+.main.dock-bottom .panel {
+  flex: 0 1 var(--panel-h, clamp(320px, 68vh, 660px));
+  min-height: 0; /* in a short window the panel gets smaller and scrolls; it never covers the footer */
 }
 
 .library {
@@ -304,7 +314,7 @@ u {
 /* ---------- song table ---------- */
 .table {
   width: 100%;
-  min-width: 760px;
+  min-width: 760px; /* main.js sets the real minimum from the open columns */
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -340,16 +350,16 @@ u {
 .th-inner {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--gap);
   height: 28px;
-  padding: 0 4px 0 6px;
+  padding: 0 var(--gap);
   min-width: 0;
 }
 .col-toggle,
 .sort-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--gap);
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -359,7 +369,6 @@ u {
 }
 .sort-head {
   justify-content: space-between;
-  padding-right: 6px !important;
 }
 .col-label {
   overflow: hidden;
@@ -370,9 +379,9 @@ u {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 24px;
-  border-radius: 4px !important;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px !important;
 }
 .sort-btn:hover {
   background: var(--accent-soft) !important;
@@ -411,16 +420,25 @@ u {
 }
 
 .table th.is-collapsed {
-  width: 34px;
+  width: 12px;
 }
 .table th.is-collapsed .th-inner {
-  justify-content: center;
-  padding: 0;
+  padding: 0 3px; /* a 6px strip in the middle of the 12px column */
+  gap: 0;
 }
+/* the whole 12px strip is the button that opens the column again */
 .table th.is-collapsed .col-toggle {
-  flex: none;
-  justify-content: center;
-  padding: 0 6px;
+  flex: 1;
+  height: 18px;
+  padding: 0;
+  border-radius: 2px !important;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+.table th.is-collapsed .col-toggle:hover {
+  background: var(--accent);
+}
+.table th.is-collapsed .col-toggle::before {
+  display: none;
 }
 .table th.is-collapsed .col-label {
   position: absolute;
@@ -438,44 +456,48 @@ u {
 .table.hide-album td:nth-child(5),
 .table.hide-duration td:nth-child(6),
 .table.hide-track td:nth-child(7),
+.table.hide-ext td:nth-child(8),
 .table.hide-size td:nth-child(9) {
   font-size: 0;
   padding: 0;
 }
 
+.col-name {
+  width: 26%;
+}
+.col-fill {
+  width: auto;
+}
 .col-cover {
   width: 44px;
 }
-.col-name {
-  width: 23%;
-}
 .col-title {
-  width: 19%;
+  width: 170px;
 }
 .col-artist {
-  width: 14%;
+  width: 130px;
 }
 .col-album {
-  width: 14%;
+  width: 150px;
 }
 .col-time {
-  width: 90px;
+  width: 100px;
 }
 .col-track {
-  width: 90px;
+  width: 100px;
 }
 .col-type {
-  width: 56px;
+  width: 100px;
 }
 .col-size {
-  width: 96px;
+  width: 100px;
 }
 .num {
   text-align: right !important;
 }
 
 .table td {
-  padding: 0 8px;
+  padding: 0 var(--gap);
   height: 31px;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
   white-space: nowrap;
@@ -483,7 +505,7 @@ u {
   text-overflow: ellipsis;
 }
 .table td.cell-cover {
-  padding: 0 0 0 10px;
+  padding: 0 0 0 var(--gap);
 }
 .table td.muted {
   color: var(--muted);
@@ -547,6 +569,7 @@ u {
 
 /* ---------- song panel (right side, or under the songs) ---------- */
 .panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -678,9 +701,6 @@ u {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-}
-.p-text .btn {
-  width: 100%;
 }
 .tags {
   display: grid;
@@ -843,11 +863,6 @@ select,
 }
 .note.first {
   margin-top: 0;
-}
-
-.lossless {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .save-row {
@@ -1147,11 +1162,6 @@ kbd {
   background: var(--raised);
 }
 
-@media (max-width: 1100px) {
-  .main.has-panel {
-    grid-template-columns: minmax(0, 1fr) 390px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1159,4 +1169,38 @@ kbd {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* the edge of the panel that faces the songs is its resize handle */
+.splitter {
+  position: absolute;
+  z-index: 5;
+  touch-action: none;
+}
+.main:not(.dock-bottom) .splitter {
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+}
+.main.dock-bottom .splitter {
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  cursor: row-resize;
+}
+.splitter:hover,
+.splitter.active,
+.splitter:focus-visible {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  outline: none;
+}
+.p-actions {
+  display: flex;
+  gap: var(--gap);
+}
+.p-actions .btn {
+  flex: 1;
 }
