@@ -74,22 +74,25 @@ async fn delete_file(path: String) -> Result<(), String> {
     blocking(move || meta::delete_to_trash(&PathBuf::from(path))).await
 }
 
+/// Name of the folder that holds settings.json, inside the user's config folder.
+const CONFIG_FOLDER: &str = "Music Trimmer Config";
+
 fn settings_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    // Windows: %APPDATA%\\music-trimmer\\settings.json (the folder is named after "identifier" in tauri.conf.json)
-    let file = app
-        .path()
-        .app_config_dir()
-        .map(|d| d.join("settings.json"))
-        .map_err(|e| e.to_string())?;
+    // Windows: %APPDATA%\\Music Trimmer Config\\settings.json
+    // (Tauri's own app_config_dir() is named after "identifier", which cannot contain spaces, so the folder is built by hand.)
+    let base = app.path().config_dir().map_err(|e| e.to_string())?;
+    let file = base.join(CONFIG_FOLDER).join("settings.json");
     if !file.exists() {
-        // Earlier versions kept it in a folder named com.musictrimmer.app: bring the settings along.
-        if let Ok(base) = app.path().config_dir() {
-            let old = base.join("com.musictrimmer.app").join("settings.json");
+        // Earlier versions used other folder names: bring the settings along.
+        for old_name in ["music-trimmer", "com.musictrimmer.app"] {
+            let old = base.join(old_name).join("settings.json");
             if old.is_file() {
                 if let Some(dir) = file.parent() {
                     let _ = std::fs::create_dir_all(dir);
                 }
-                let _ = std::fs::copy(&old, &file);
+                if std::fs::copy(&old, &file).is_ok() {
+                    break;
+                }
             }
         }
     }

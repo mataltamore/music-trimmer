@@ -1,5 +1,5 @@
 //! settings.json: remembers the music folder and the user's choices between runs.
-//! Lives in the app's config folder, which on Windows is %APPDATA%\com.musictrimmer.app\.
+//! Lives in the "Music Trimmer Config" folder, which on Windows is %APPDATA%\Music Trimmer Config\.
 
 use serde::{Deserialize, Serialize};
 use std::fs;

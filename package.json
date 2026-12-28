@@ -1,13 +1,16 @@
 {
   "name": "music-trimmer",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
-    "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
+    "build:exe": "tauri build --no-bundle",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "user": "npm i && prettier --log-level silent --write . && tauri dev",
+    "user:app": "npm i && prettier --log-level silent --write . && tauri build --no-bundle"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",

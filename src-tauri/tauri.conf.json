@@ -3,6 +3,7 @@
   "productName": "Music Trimmer",
   "version": "0.1.0",
   "identifier": "music-trimmer",
+  "mainBinaryName": "Music Trimmer",
   "build": {
     "frontendDist": "../src"
   },

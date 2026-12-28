@@ -95,8 +95,11 @@ u {
   flex-direction: column;
   height: 100vh;
 }
+.app > * {
+  flex: none; /* header, banner and footer keep their height (overflow:hidden would let them shrink) */
+}
 .app > .main {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
 }
 
@@ -629,55 +632,60 @@ u {
   align-content: start;
   gap: var(--gap);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "info" "wave" "transport" "controls" "fades" "result" "save";
 }
 /* at the right the info and the player buttons are separate blocks (the waveform sits between them) */
 .p-row {
   display: contents;
 }
 .p-info {
-  grid-area: info;
+  order: 1;
 }
 .wave-wrap {
-  grid-area: wave;
+  order: 2;
   gap: var(--gap);
 }
 .transport {
-  grid-area: transport;
+  order: 3;
   gap: var(--gap);
 }
 #controlsBox {
-  grid-area: controls;
+  order: 4;
 }
 #fadesBox {
-  grid-area: fades;
+  order: 5;
 }
 .panel-body > .result {
-  grid-area: result;
+  order: 6;
 }
 .panel-body > .save-row {
-  grid-area: save;
+  order: 7;
 }
 
 /* docked under the songs: every block is as wide as the panel */
 .main.dock-bottom .panel-body {
   --wave-h: clamp(80px, 16vh, 220px);
   --cover: 64px;
-  grid-template-areas: "wave" "row" "controls" "fades" "result" "save";
+}
+.main.dock-bottom .wave-wrap {
+  order: 1;
 }
 .main.dock-bottom .p-row {
-  grid-area: row;
+  order: 3;
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
+  justify-content: flex-start;
+  flex-wrap: wrap;
   gap: var(--gap);
 }
+/* the player buttons follow the info block */
 .main.dock-bottom .p-info {
-  flex: 1 1 auto;
+  flex: none;
+}
+.main.dock-bottom .p-text {
+  width: 500px;
 }
 .main.dock-bottom .transport {
   flex: none;
-  justify-content: flex-end;
 }
 
 .p-info {

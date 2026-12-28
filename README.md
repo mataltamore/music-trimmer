@@ -13,7 +13,7 @@ trim songs, add fades and delete songs. Everything can be done with the keyboard
   (that is what editing tags means). While writing, the app keeps a temporary safety copy and puts the file back if anything fails.
 - **Delete** moves the song to the **Recycle Bin** after asking. You can restore it from there.
 - **File** (the normal Windows menu bar) has Open folder, Quick change, Reload source folder, Open developer tools, Keyboard shortcuts, Show settings file and Exit.
-  Your choices are remembered in `settings.json`.
+  Your choices are remembered in `settings.json`, inside the `Music Trimmer Config` folder.
 
 ## What you need on Windows 11
 
@@ -29,21 +29,24 @@ trim songs, add fades and delete songs. Everything can be done with the keyboard
 cd music-trimmer
 npm install
 npm run dev        # opens the app; the first build takes a few minutes
-npm run build      # makes an installer in src-tauri\target\release\bundle
+npm run build:exe  # makes the single program: src-tauri\target\release\Music Trimmer.exe
+npm run build      # makes the exe plus installers in src-tauri\target\release\bundle
 ```
+
+The program is called **Music Trimmer.exe**. It does not need to be installed: put it anywhere and run it.
 
 ## File menu, source and settings
 
 - **File > Open folder** (Ctrl+O): choose the folder to show. It becomes your source.
 - **File > Quick change** (Ctrl+Shift+O): the folders you used before. Pick one (or press its number). Delete removes it from the list. Browse adds a new one.
-- **File > Reload source folder** (F5): lists the folder again and re-reads every tag, for when files changed outside the app.
+- **File > Reload source folder** (F5 or Ctrl+R): lists the folder again and re-reads every tag, for when files changed outside the app.
 - **File > Open developer tools** (F12): opens the developer tools of the window, to inspect the page.
 - The last source opens by itself next time. If the folder is gone (a USB drive that is not plugged in), you get a message
   and the choice is kept, not thrown away.
 - Also remembered: Include subfolders, the column you sorted by, the collapsed columns, where the panel is docked,
   whether the Start and end and Fades sections are open, and your fade settings (fade in, fade out, shape).
-- The file is `%APPDATA%\music-trimmer\settings.json`. **File > Show settings file** takes you there.
-  Settings from the old folder (`com.musictrimmer.app`) are copied over the first time.
+- The file is `%APPDATA%\Music Trimmer Config\settings.json`. **File > Show settings file** takes you there.
+  Settings from the old folders (`music-trimmer` and `com.musictrimmer.app`) are copied over the first time.
   You can edit the file by hand. If it is damaged, the app keeps it as `settings.json.bak` and starts with defaults.
 
 ## The song list and the panel
@@ -64,7 +67,7 @@ Every option has a key. The underlined letter is the key: **Alt + that letter**.
 
 | Where      | Keys                                                                                                                                                                                                                                                                                                                                                                 |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Everywhere | Alt+F File menu, Ctrl+O open folder, Ctrl+Shift+O change source, F5 reload, F12 check HTML, Alt+R or Ctrl+F filter (Esc clears), Alt+U subfolders, Alt+1 to Alt+8 sort by column, Alt+Shift+2 to 8 collapse or expand a tag column                                                                                                                                   |
+| Everywhere | Alt+F File menu, Ctrl+O open folder, Ctrl+Shift+O change source, F5 or Ctrl+R reload, F12 developer tools, F1 shortcut list, Alt+R or Ctrl+F filter (Esc clears), Alt+U subfolders, Alt+1 to Alt+8 sort by column, Alt+Shift+2 to 8 collapse or expand a tag column                                                                                                  |
 | Song list  | Up/Down/Home/End/PageUp/PageDown move, Enter trim and fade, F2 edit tags, Delete delete, Menu key or Shift+F10 song menu                                                                                                                                                                                                                                             |
 | Trim panel | Space or Alt+P play, Alt+C preview full cut, Alt+E preview only ending, Alt+K dock bottom or right, Alt+B back to start, Alt+A Start and end section, Alt+D Fades section, Alt+S start, Alt+N end, [ and ] set start/end at the playhead, Alt+I fade in, Alt+O fade out, Alt+H shape, Alt+L lossless, Ctrl+S or Alt+V save copy, Alt+T edit tags, Esc or Alt+X close |
 | Edit tags  | Alt+T title, A artist, R album artist, B album, Y year, K track, O track total, D disc, F disc total, G genre, M comment, H change cover, V remove cover, Enter or Alt+S save, Esc or Alt+C cancel                                                                                                                                                                   |
@@ -86,6 +89,7 @@ The only controls without an underlined letter are the round close button of the
 - `src-tauri/src/audio.rs`: ffmpeg commands for trimming (`afade`, `-map_metadata 0`, cover handling, `-n` never overwrites).
 - `src-tauri/src/meta.rs`: reading and writing tags, thumbnails, Recycle Bin delete.
 - `src-tauri/src/settings.rs`: `settings.json` (written to a temp file and renamed, so it is never half-written).
+  The folder name (`Music Trimmer Config`) is set in `settings_file` in `lib.rs`; the exe name is `mainBinaryName` in `tauri.conf.json`.
 - `src-tauri/src/lib.rs`: the commands the page calls. Slow work runs on background threads so the window never freezes.
 - `src/`: `main.js` (app), `ui.js` (menus, dialogs, access keys), `util.js`, `index.html`, `style.css`. No build step.
 
